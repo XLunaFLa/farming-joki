@@ -2730,6 +2730,8 @@ do
     local _mgSelectedLevel = nil   -- level grup yang dipilih (utk display saja)
     local _mgSelectedName  = nil   -- nama gem grup yang dipilih (Ruby/Emerald/Sapphire)
     local _mgCount         = 1
+    _mgCountState          = _mgCountState or 1
+    _mergeGemRunningState  = _mergeGemRunningState or false
     local _mgRunning       = false
     local _mgThread        = nil
 
@@ -2975,6 +2977,7 @@ do
             local n = tonumber(val)
             if n and n >= 1 and n <= 5 then
                 _mgCount = math.floor(n)
+                _mgCountState = _mgCount
             end
         end,
     })
@@ -3040,6 +3043,13 @@ do
     })
 
     --  Expose ke global (dibaca Config panel saat restore)
+    _setMergeGemCount = function(v)
+        local n = tonumber(v)
+        if not n then return end
+        _mgCount = math.clamp(math.floor(n), 1, 5)
+        _mgCountState = _mgCount
+        if _mgCountInput then pcall(function() _mgCountInput:Set(tostring(_mgCount)) end) end
+    end
     _setMergeGemToggle = function(v)
         if _mgToggleElement then
             _mgToggleElement:Set(v)
@@ -3093,6 +3103,8 @@ do
     --  State internal (source asli baris ~8654-8658) 
     local _mergeSelectedId = nil  -- nil = belum dipilih user
     local _mergeCount      = 1    -- default count = 1
+    _mergeSelectedNameState = _mergeSelectedNameState or nil
+    _mergeCountState        = _mergeCountState or 1
     local _mergeRunning    = false
     local _mergeThread     = nil
 
@@ -3131,9 +3143,11 @@ do
             local selectedName = type(val) == "string" and val or nil
             if selectedName and _mNameToId[selectedName] then
                 _mergeSelectedId = _mNameToId[selectedName]
+                _mergeSelectedNameState = selectedName
                 SetMergeStatus("ITEM SELECTED: " .. selectedName)
             else
                 _mergeSelectedId = nil
+                _mergeSelectedNameState = nil
                 SetMergeStatus("Idle - SELECT ITEM & ENABLE")
             end
         end,
@@ -3151,6 +3165,7 @@ do
             local n = tonumber(val)
             if n and n >= 1 and n <= 5 then
                 _mergeCount = math.floor(n)
+                _mergeCountState = _mergeCount
             end
         end,
     })
@@ -3207,6 +3222,20 @@ do
 
     --  Expose ke global (dibaca Config panel saat restore)
     -- Source asli baris ~8740-8741
+    _setMergePotionConfig = function(itemName, count)
+        if type(itemName) == "string" and _mNameToId[itemName] then
+            _mergeSelectedId = _mNameToId[itemName]
+            _mergeSelectedNameState = itemName
+            if _mDropElement then pcall(function() _mDropElement:Select(itemName) end) end
+            SetMergeStatus("ITEM SELECTED: " .. itemName)
+        end
+        local n = tonumber(count)
+        if n and n >= 1 and n <= 5 then
+            _mergeCount = math.floor(n)
+            _mergeCountState = _mergeCount
+            if _mCountInput then pcall(function() _mCountInput:Set(tostring(_mergeCount)) end) end
+        end
+    end
     _setMergeToggle = function(v)
         if _mergeToggleElement then
             _mergeToggleElement:Set(v)           -- trigger Callback + update visual
@@ -3263,6 +3292,8 @@ do
     --  State internal (source asli baris ~8783-8787) 
     local _useSelectedId = nil  -- nil = belum dipilih user
     local _useCount      = 1    -- default count = 1
+    _useSelectedNameState = _useSelectedNameState or nil
+    _useCountState        = _useCountState or 1
     local _useRunning    = false
     local _useThread     = nil
 
@@ -3301,9 +3332,11 @@ do
             local selectedName = type(val) == "string" and val or nil
             if selectedName and _uNameToId[selectedName] then
                 _useSelectedId = _uNameToId[selectedName]
+                _useSelectedNameState = selectedName
                 SetUseStatus("Item SELECTED: " .. selectedName)
             else
                 _useSelectedId = nil
+                _useSelectedNameState = nil
                 SetUseStatus("Idle - SELECT ITEM & ENABLE")
             end
         end,
@@ -3321,6 +3354,7 @@ do
             local n = tonumber(val)
             if n and n >= 1 and n <= 100 then
                 _useCount = math.floor(n)
+                _useCountState = _useCount
             end
         end,
     })
@@ -3377,6 +3411,20 @@ do
 
     --  Expose ke global (dibaca Config panel saat restore)
     -- Source asli baris ~8862-8863
+    _setUsePotionConfig = function(itemName, count)
+        if type(itemName) == "string" and _uNameToId[itemName] then
+            _useSelectedId = _uNameToId[itemName]
+            _useSelectedNameState = itemName
+            if _uDropElement then pcall(function() _uDropElement:Select(itemName) end) end
+            SetUseStatus("Item SELECTED: " .. itemName)
+        end
+        local n = tonumber(count)
+        if n and n >= 1 and n <= 100 then
+            _useCount = math.floor(n)
+            _useCountState = _useCount
+            if _uCountInput then pcall(function() _uCountInput:Set(tostring(_useCount)) end) end
+        end
+    end
     _setUseToggle = function(v)
         if _useToggleElement then
             _useToggleElement:Set(v)           -- trigger Callback + update visual
@@ -4883,7 +4931,8 @@ do
 
     -- Mode dropdown: By ID / By Name (default: By Name)
     local _listMode = "name"
-    FarmTab:Dropdown({
+    _farmTAModeState = _farmTAModeState or "By Name"
+    local _taModeDropEl = FarmTab:Dropdown({
         Flag     = "farmTAMode",
         Title    = "Mode Select",
         Desc     = "By ID = target individu | By Name = musuh yang sama",
@@ -4892,8 +4941,13 @@ do
         Multi    = false,
         Callback = function(val)
             local v = type(val)=="string" and val or nil
-            if v == "By Name" then _listMode = "name"
-            else _listMode = "id" end
+            if v == "By Name" then
+                _listMode = "name"
+                _farmTAModeState = "By Name"
+            else
+                _listMode = "id"
+                _farmTAModeState = "By ID"
+            end
             -- [RA EXCLUDE] Ganti mode -> pilihan lama di dropdown "Pilih Enemy"
             -- sudah tidak relevan lagi, reset supaya RA tidak salah exclude.
             TASelected.mode = _listMode
@@ -4901,6 +4955,15 @@ do
             TASelected.name = nil
         end,
     })
+    _setFarmTAMode = function(modeLabel)
+        local lbl = (modeLabel == "By ID") and "By ID" or "By Name"
+        _listMode = (lbl == "By ID") and "id" or "name"
+        _farmTAModeState = lbl
+        TASelected.mode = _listMode
+        TASelected.guid = nil
+        TASelected.name = nil
+        if _taModeDropEl then pcall(function() _taModeDropEl:Select(lbl) end) end
+    end
 
     -- Enemy dropdown  di-rebuild setiap klik Refresh Enemies
     local _enemyDropValues   = {}
@@ -14245,7 +14308,7 @@ if getgenv then
     getgenv()._HALLOW = HALLOW
 end
 
-hallowSection:Slider({
+local _hallowDelaySlider = hallowSection:Slider({
     Title = "Delay Next Run (Seconds)",
     Step = 1,
     Value = {
@@ -14257,6 +14320,19 @@ hallowSection:Slider({
         HALLOW.delay = tonumber(v) or 3
     end,
 })
+
+_getHallowConfig = function()
+    return {
+        on    = HALLOW.running == true,
+        delay = HALLOW.delay or 3,
+    }
+end
+_setHallowConfig = function(delayVal, on)
+    local d = math.clamp(math.floor(tonumber(delayVal) or 3), 1, 10)
+    HALLOW.delay = d
+    if _hallowDelaySlider then pcall(function() _hallowDelaySlider:Set(d) end) end
+    if hallowToggle then pcall(function() hallowToggle:Set(on == true) end) end
+end
 
 hallowSection:Button({
     Title = "Refresh Attempts & Key Count",
@@ -14310,9 +14386,9 @@ local JTR_isAsc   = false
 local JTR_mapNum  = 1
 
 local MAP_NORMAL_BASE = 50101
-local MAP_NORMAL_MAX  = 20
+local MAP_NORMAL_MAX  = 22
 local MAP_ASC_BASE    = 50302
-local MAP_ASC_MAX     = 18
+local MAP_ASC_MAX     = 22
 
 -- Status Paragraph
 local jtrStatusPara = jtrSection:Paragraph({
@@ -14419,7 +14495,7 @@ local function UpdateJTRMapDisplay()
             "Mode: Ascension | Tower " .. JTR_mapNum .. "  (mapId=" .. JTR_mapId .. ")"
         ) end)
     else
-        JTR_mapId = MAP_NORMAL_BASE + (JTR_mapNum - 1)
+        JTR_mapId = (JTR_mapNum == 8) and 50208 or (MAP_NORMAL_BASE + (JTR_mapNum - 1))
         pcall(function() jtrMapTypePara:SetDesc(
             "Mode: Normal Raid | Map " .. JTR_mapNum .. "  (mapId=" .. JTR_mapId .. ")"
         ) end)
@@ -14427,7 +14503,7 @@ local function UpdateJTRMapDisplay()
 end
 
 -- Toggle: Normal / Ascension
-jtrSection:Toggle({
+local _jtrAscToggle = jtrSection:Toggle({
     Title    = "Mode Ascension",
     Desc     = "OFF = Normal Raid |  ON = Ascension",
     Default  = false,
@@ -14440,9 +14516,9 @@ jtrSection:Toggle({
 })
 
 -- Input: Nomor Map atau Tower
-jtrSection:Input({
+local _jtrMapInput = jtrSection:Input({
     Title       = "Nomor Map / Tower",
-    Desc        = "Normal: 1-20  |  Ascension: 1-18",
+    Desc        = "Normal: 1-22  |  Ascension: 1-22",
     Placeholder = "Contoh: 1",
     Value       = "1",
     Callback    = function(val)
@@ -14457,7 +14533,49 @@ jtrSection:Input({
     end,
 })
 
+_getJTRConfig = function()
+    return {
+        isAsc  = JTR_isAsc == true,
+        mapNum = JTR_mapNum or 1,
+    }
+end
+_setJTRConfig = function(isAsc, mapNum)
+    local asc = isAsc == true
+    JTR_isAsc = asc
+    if _jtrAscToggle then pcall(function() _jtrAscToggle:Set(asc, false) end) end
+    local n = math.floor(tonumber(mapNum) or 1)
+    local maxMap = asc and MAP_ASC_MAX or MAP_NORMAL_MAX
+    JTR_mapNum = math.clamp(n, 1, maxMap)
+    if _jtrMapInput then pcall(function() _jtrMapInput:Set(tostring(JTR_mapNum)) end) end
+    UpdateJTRMapDisplay()
+end
+
 UpdateJTRMapDisplay()
+
+-- Helper: estimasi slotIndex dinamis host dari koordinat World (grid 4 kolom x 2000 studs)
+local function JTR_BuildSlotCandidates(hostUserId, targetMapId)
+    local hostPlr = Players:GetPlayerByUserId(hostUserId)
+    local hrp = hostPlr and hostPlr.Character and hostPlr.Character:FindFirstChild("HumanoidRootPart")
+    local est = nil
+    if hrp then
+        local pos = hrp.Position
+        -- Map lobby statis (50001..50022) berada di Z <= -2000; dynamic raid slot berada di Z >= 0 (kecuali Map 8 offset -1611)
+        if pos.Z < -1800 then
+            return nil, "host_in_lobby"
+        end
+        local adjX = (targetMapId == 50208) and (pos.X + 908) or pos.X
+        local adjZ = (targetMapId == 50208) and (pos.Z + 1611) or pos.Z
+        local col = math.clamp(math.floor((adjX + 1000) / 2000), 0, 3)
+        local row = math.max(0, math.floor((adjZ + 1000) / 2000))
+        est = math.clamp(row * 4 + col + 1, 1, 16)
+    end
+    local candidates = {}
+    if est then table.insert(candidates, est) end
+    for s = 1, 16 do
+        if s ~= est then table.insert(candidates, s) end
+    end
+    return candidates, nil
+end
 
 -- Tombol JOIN
 jtrSection:Button({
@@ -14481,43 +14599,103 @@ jtrSection:Button({
         JTRStat("[JOIN] -> " .. entry.name .. " | hostId=" .. entry.userId .. " | mapId=" .. mapId .. " (" .. mapType .. ")")
 
         task.spawn(function()
+            local statusMsg = nil
+            local joinedOk  = false
+
             local ok, err = pcall(function()
                 local reStartTp = Remotes:FindFirstChild("StartLocalPlayerTeleport")
-                local reEquip   = Remotes:FindFirstChild("EquipHeroWithData")
-                local reTpSucc  = Remotes:FindFirstChild("LocalPlayerTeleportSuccess")
-
+                local reTpToMap = Remotes:FindFirstChild("LocalPlayerTeleportToMap")
                 if not reStartTp then error("Remote StartLocalPlayerTeleport tidak ditemukan!") end
 
-                -- Step 1: StartLocalPlayerTeleport {hostId, mapId}
-                JTRStat("[1/3] Teleport ke raid " .. entry.name .. "...")
-                reStartTp:FireServer({hostId = entry.userId, mapId = mapId})
-                task.wait(0.5)
+                local MM = nil
+                pcall(function()
+                    MM = require(ReplicatedStorage.Scripts.Client.Manager.MapManager)
+                end)
 
-                -- Step 2: EquipHeroWithData
-                if reEquip then pcall(function() reEquip:FireServer() end) end
-                task.wait(0.3)
+                -- Guard: cegah teleport ulang ke slot raid yang sama persis
+                local curInfo = MM and MM.currentMapData and MM.currentMapData.mapSlotInfo
+                if curInfo and curInfo.isDynamic and curInfo.mapId == mapId and curInfo.hostId == entry.userId and curInfo.ownerType == "Raid" then
+                    statusMsg = "[i] Sudah berada di Raid " .. entry.name .. " (slot=" .. tostring(curInfo.slotIndex) .. ")."
+                    return
+                end
 
-                -- Step 3: LocalPlayerTeleportSuccess
-                if reTpSucc then
-                    pcall(function() reTpSucc:InvokeServer() end)
+                local candidates, blockReason = JTR_BuildSlotCandidates(entry.userId, mapId)
+                if blockReason == "host_in_lobby" then
+                    statusMsg = "[!] " .. entry.name .. " masih di Lobby Map (belum masuk Raid)!"
+                    return
+                end
+
+                -- Pastikan karakter tidak anchored sebelum teleport
+                pcall(function()
+                    local ch = LP.Character
+                    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+                    if hrp then hrp.Anchored = false end
+                end)
+
+                -- Step 1: Probe StartLocalPlayerTeleport dengan slotIndex agar masuk ke instance Raid host (bukan GarrisonBoss kosong)
+                JTRStat("[1/2] Mencari slot Raid " .. entry.name .. "...")
+                local tpInfo = nil
+                local tpConn = nil
+                if reTpToMap then
+                    tpConn = reTpToMap.OnClientEvent:Connect(function(data)
+                        if data and data.toMapSlotInfo then
+                            tpInfo = data.toMapSlotInfo
+                        end
+                    end)
+                end
+
+                for _, s in ipairs(candidates) do
+                    if tpInfo then break end
+                    reStartTp:FireServer({ hostId = entry.userId, mapId = mapId, slotIndex = s })
+                    local w = 0
+                    while not tpInfo and w < 0.25 do
+                        task.wait(0.05)
+                        w = w + 0.05
+                    end
+                end
+
+                if tpConn then pcall(function() tpConn:Disconnect() end) end
+
+                if not tpInfo then
+                    statusMsg = "[!] " .. entry.name .. " tidak ada di " .. mapType .. " Map/Tower " .. JTR_mapNum .. " (cek nomor/mode)."
+                    return
+                end
+
+                -- Step 2: Tunggu PlayerManager.LocalPlayerTeleportToMap selesai memanggil LocalPlayerTeleportSuccess({slotIndex, mapId, teleportId})
+                JTRStat("[2/2] Memuat map & musuh (slot=" .. tostring(tpInfo.slotIndex) .. ")...")
+                local t0 = os.clock()
+                while os.clock() - t0 < 8 do
+                    local info = MM and MM.currentMapData and MM.currentMapData.mapSlotInfo
+                    if info and info.mapId == mapId and MM.isTeleportSuccess then
+                        break
+                    end
+                    task.wait(0.2)
+                end
+
+                if tpInfo.ownerType ~= "Raid" then
+                    statusMsg = "[!] Masuk ke slot kosong (" .. tostring(tpInfo.ownerType) .. ") - pastikan " .. entry.name .. " sudah masuk Raid & nomor benar."
+                else
+                    joinedOk  = true
+                    statusMsg = "[OK] Berhasil join " .. entry.name .. "! (slot=" .. tostring(tpInfo.slotIndex) .. ", mapId=" .. mapId .. ")"
                 end
             end)
 
             JTR_joining = false
 
-            if ok then
-                JTRStat("[OK] Berhasil join " .. entry.name .. "! (mapId=" .. mapId .. ")")
-                SafeReequipAfterTeleport("JoinToRaidPlayer")
-            else
+            if not ok then
                 JTRStat("[ERR] " .. (tostring(err):sub(1, 80)))
+            else
+                if statusMsg then JTRStat(statusMsg) end
+                if joinedOk then
+                    SafeReequipAfterTeleport("JoinToRaidPlayer")
+                end
             end
         end)
     end,
 })
 
 -- Tombol BACK TO MAP 2
--- Remote: StartLocalPlayerTeleport:FireServer({mapId=50002})
--- Identik dengan 1.lua baris 17691-17726 (JTP panel)
+-- Gunakan QuitRaidsMap jika sedang di dynamic Raid slot, atau StartLocalPlayerTeleport({mapId=50002}) dari lobby lain
 local _jtrBackBusy = false
 jtrSection:Button({
     Title    = "BACK TO MAP 2  (Lobby)",
@@ -14528,18 +14706,58 @@ jtrSection:Button({
         JTRStat("[~] Kembali ke Map Lobby 2...")
 
         task.spawn(function()
+            local statusMsg = nil
             local ok, err = pcall(function()
                 local reStartTp = Remotes:FindFirstChild("StartLocalPlayerTeleport")
+                local reQuit    = Remotes:FindFirstChild("QuitRaidsMap")
                 if not reStartTp then error("Remote StartLocalPlayerTeleport tidak ditemukan!") end
-                reStartTp:FireServer({mapId = 50002})
+
+                local MM = nil
+                pcall(function()
+                    MM = require(ReplicatedStorage.Scripts.Client.Manager.MapManager)
+                end)
+
+                local curInfo = MM and MM.currentMapData and MM.currentMapData.mapSlotInfo
+                if curInfo and curInfo.mapId == 50002 then
+                    statusMsg = "[i] Sudah berada di Map Lobby 2."
+                    return
+                end
+
+                pcall(function()
+                    local ch = LP.Character
+                    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+                    if hrp then hrp.Anchored = false end
+                end)
+
+                local quitDone = false
+                if reQuit and curInfo and curInfo.slotIndex and curInfo.slotIndex < 50000 and curInfo.ownerType == "Raid" then
+                    local qOk, qRes = pcall(function()
+                        return reQuit:InvokeServer({ currentSlotIndex = curInfo.slotIndex, toMapId = 50002 })
+                    end)
+                    quitDone = qOk and qRes == true
+                end
+
+                if not quitDone then
+                    reStartTp:FireServer({ mapId = 50002 })
+                end
+
+                local t0 = os.clock()
+                while os.clock() - t0 < 6 do
+                    local info = MM and MM.currentMapData and MM.currentMapData.mapSlotInfo
+                    if info and info.mapId == 50002 and MM.isTeleportSuccess then
+                        break
+                    end
+                    task.wait(0.2)
+                end
+                statusMsg = "[OK] Berhasil teleport ke Map Lobby 2."
             end)
 
             _jtrBackBusy = false
 
-            if ok then
-                JTRStat("[OK] Berhasil teleport ke Map Lobby 2.")
-            else
+            if not ok then
                 JTRStat("[ERR] Gagal: " .. (tostring(err):sub(1, 80)))
+            elseif statusMsg then
+                JTRStat(statusMsg)
             end
         end)
     end,
@@ -15235,7 +15453,7 @@ dbSection:Button({
     end,
 })
 
-dbSection:Toggle({
+local _dbCatchToggle = dbSection:Toggle({
     Title    = "Auto Catch Dragon Ball",
     Desc     = "Automatically tracks spawn rounds, teleports across maps to ball coordinates, and snatches all 7 balls.",
     Value    = false,
@@ -15250,7 +15468,7 @@ dbSection:Toggle({
     end,
 })
 
-dbSection:Toggle({
+local _dbReturnToggle = dbSection:Toggle({
     Title    = "Auto Return to Base Map",
     Desc     = "Teleports back to your selected base map once all dragon balls for the round are collected.",
     Value    = false,
@@ -15259,7 +15477,7 @@ dbSection:Toggle({
     end,
 })
 
-dbSection:Dropdown({
+local _dbMapDrop = dbSection:Dropdown({
     Title    = "Base Map Selection",
     Values   = DB_MAP_NAMES,
     Value    = "Map 1",
@@ -15268,7 +15486,7 @@ dbSection:Dropdown({
     end,
 })
 
-dbSection:Slider({
+local _dbDelaySlider = dbSection:Slider({
     Title    = "Snatch Delay (Replication Buffer)",
     Step     = 0.05,
     Value    = { Min = 0.15, Max = 1.0, Default = 0.25 },
@@ -15294,7 +15512,7 @@ dbSection:Button({
     end,
 })
 
-dbSection:Toggle({
+local _dbMilestoneToggle = dbSection:Toggle({
     Title    = "Auto Claim Milestone Rewards",
     Desc     = "Automatically claims completed milestone tiers when target star counts are reached.",
     Value    = false,
@@ -15303,7 +15521,7 @@ dbSection:Toggle({
     end,
 })
 
-dbSection:Toggle({
+local _dbBlessingToggle = dbSection:Toggle({
     Title    = "Auto Upgrade Dragon Ball Blessing",
     Desc     = "Automatically spends collected stars to upgrade Dragon Ball stat blessings.",
     Value    = false,
@@ -15312,7 +15530,7 @@ dbSection:Toggle({
     end,
 })
 
-dbSection:Toggle({
+local _dbEspToggle = dbSection:Toggle({
     Title    = "Dragon Ball 3D ESP",
     Desc     = "Highlights spawned Dragon Balls in the current map with Star Tier Billboard and distance tracker.",
     Value    = false,
@@ -15323,6 +15541,35 @@ dbSection:Toggle({
         end
     end,
 })
+
+_getDBConfig = function()
+    return {
+        autoCatch   = DB_State.AutoCatchDragonBall == true,
+        autoReturn  = DB_State.AutoReturnMap == true,
+        returnMap   = DB_State.ReturnMapName or "Map 1",
+        snatchDelay = DB_State.SnatchDelay or 0.25,
+        milestones  = DB_State.AutoMilestones == true,
+        blessing    = DB_State.AutoBlessing == true,
+        esp         = DB_State.DragonBallESP == true,
+    }
+end
+_setDBConfig = function(d)
+    if type(d) ~= "table" then return end
+    if type(d.returnMap) == "string" and DB_MAP_LOOKUP[d.returnMap] then
+        DB_State.ReturnMapName = d.returnMap
+        if _dbMapDrop then pcall(function() _dbMapDrop:Select(d.returnMap) end) end
+    end
+    if type(d.snatchDelay) == "number" then
+        local sd = math.clamp(d.snatchDelay, 0.15, 1.0)
+        DB_State.SnatchDelay = sd
+        if _dbDelaySlider then pcall(function() _dbDelaySlider:Set(sd) end) end
+    end
+    if _dbReturnToggle then pcall(function() _dbReturnToggle:Set(d.autoReturn == true) end) end
+    if _dbMilestoneToggle then pcall(function() _dbMilestoneToggle:Set(d.milestones == true) end) end
+    if _dbBlessingToggle then pcall(function() _dbBlessingToggle:Set(d.blessing == true) end) end
+    if _dbEspToggle then pcall(function() _dbEspToggle:Set(d.esp == true) end) end
+    if _dbCatchToggle then pcall(function() _dbCatchToggle:Set(d.autoCatch == true) end) end
+end
 
 -- ==================== BACKGROUND DAEMON & TELEMETRY ====================
 local _dbLastTelemetryPoll = 0
@@ -15475,18 +15722,21 @@ end
 
 
 -- ============================================================
--- PLAYER TAB: Speed Run, No Clip, Anti Idle
+-- PLAYER TAB: Speed Run, No Clip, Anti AFK, Fly, ESP
 -- Port dari 1.lua baris 7055-7237
 -- Ditaruh di PlayerTab (tab Player)
 -- ============================================================
 
--- ── State global ─────────────────────────────────────────────
-local _walkSpeedState  = 160        -- default 1000%
-local _noClipState     = false
-local _antiIdleState   = false
+-- ── State global (dibaca Config panel saat save/load) ────────
+_walkSpeedState   = 160        -- default 1000%
+_noClipState      = false
+_antiIdleState    = false
+_flyRunningState  = false
+_flySpeedState    = 50
+_espRunningState  = false
 local _noClipConn      = nil        -- RBXScriptConnection RunService.Stepped
 local _antiIdleThread  = nil        -- task.spawn handle
-local _antiIdleStart   = nil        -- os.time() saat aktif
+local _antiAfkConn     = nil        -- RBXScriptConnection LP.Idled
 
 -- ── Pastikan FLa_PressKey tersedia (guard — mungkin sudah ada dari MA block) ──
 if not FLa_PressKey then
@@ -15660,158 +15910,95 @@ do
         if _noClipToggleEl then pcall(function() _noClipToggleEl:Set(v, false) end) end
     end
 
-    -- ── Section: Anti Idle ───────────────────────────────────────
-    -- Logika: bukan sekedar Anti AFK (cegah kick), tapi ANTI IDLE —
-    -- simulasi aktivitas nyata agar server tidak mendeteksi player diam:
-    --   1. Humanoid:Move() micro-movement setiap interval acak (180-300s)
-    --   2. HumanoidRootPart CFrame micro-nudge + restore (tidak visible)
-    --   3. Camera CFrame micro-rotate + restore
-    --   4. Remote benign (GetRaidTeamInfos / GetCityRaidInfos) setiap 60s
-    --   5. FLa_PressKey(Z) simulasi input keyboard
-    --   6. CharacterController: FireServer dummy movement setiap 30s via
-    --      workspace.Physics / Humanoid:SetStateEnabled toggle (paksa engine
-    --      kirim network update ke server — ini yang paling efektif mencegah
-    --      server-side idle detection)
-    -- ── Anti Idle (langsung di luar, tanpa box slide-up/down) ──────
-    -- Status paragraph dihapus agar hemat tempat -- cukup toggle saja.
-    local function AntiIdleStat(msg) end -- no-op (dipanggil di banyak tempat internal, dibiarkan aman)
+    -- ── Section: Anti AFK ────────────────────────────────────────
+    -- Mencegah Roblox 20-minute idle kick menggunakan VirtualUser + LP.Idled,
+    -- tanpa menyentuh gerakan karakter, HumanoidState, CFrame, kamera, atau skill key.
+    local _genv = (getgenv and getgenv()) or _G
+    if _genv._FLa_AntiAfkConn then
+        pcall(function() _genv._FLa_AntiAfkConn:Disconnect() end)
+        _genv._FLa_AntiAfkConn = nil
+    end
+    _genv._FLa_AntiAfkToken = nil
+
+    local function _PulseAntiAfk()
+        pcall(function()
+            local vu = game:GetService("VirtualUser")
+            if vu then
+                vu:CaptureController()
+                vu:ClickButton2(Vector2.new())
+            end
+        end)
+    end
+
+    local function _StopAntiAfk()
+        _antiIdleState = false
+        _genv._FLa_AntiAfkToken = nil
+        if _antiAfkConn then
+            pcall(function() _antiAfkConn:Disconnect() end)
+            _antiAfkConn = nil
+        end
+        if _genv._FLa_AntiAfkConn then
+            pcall(function() _genv._FLa_AntiAfkConn:Disconnect() end)
+            _genv._FLa_AntiAfkConn = nil
+        end
+        if _antiIdleThread then
+            pcall(function() task.cancel(_antiIdleThread) end)
+            _antiIdleThread = nil
+        end
+    end
+
+    local function _StartAntiAfk()
+        _StopAntiAfk()
+        _antiIdleState = true
+        local tok = {}
+        _genv._FLa_AntiAfkToken = tok
+
+        -- 1) Respon instan saat Roblox memicu LP.Idled (menuju kick 20 menit)
+        pcall(function()
+            _antiAfkConn = LP.Idled:Connect(function()
+                if _antiIdleState and _genv._FLa_AntiAfkToken == tok then
+                    _PulseAntiAfk()
+                end
+            end)
+            _genv._FLa_AntiAfkConn = _antiAfkConn
+        end)
+
+        -- 2) Pulse ringan tiap 10 menit sebagai cadangan (tanpa ganggu karakter/kamera)
+        _antiIdleThread = task.spawn(function()
+            while _antiIdleState and _genv._FLa_AntiAfkToken == tok do
+                local waited = 0
+                while waited < 600 and _antiIdleState and _genv._FLa_AntiAfkToken == tok do
+                    task.wait(10)
+                    waited = waited + 10
+                end
+                if not (_antiIdleState and _genv._FLa_AntiAfkToken == tok) then break end
+                _PulseAntiAfk()
+            end
+            _antiIdleThread = nil
+        end)
+    end
 
     local _antiIdleToggleEl = PlayerTab:Toggle({
         Flag     = "playerAntiIdle",
-        Title    = "Anti Idle",
-        Desc     = "Simulasi aktivitas nyata agar server tidak deteksi player diam",
+        Title    = "Anti AFK",
+        Desc     = "Mencegah ter-kick 20 menit diam via VirtualUser (tanpa mengganggu game)",
         Default  = false,
         Callback = function(on)
-            _antiIdleState = on
-            if _antiIdleThread then
-                pcall(function() task.cancel(_antiIdleThread) end)
-                _antiIdleThread = nil
-            end
             if on then
-                _antiIdleStart  = os.time()
-                _antiIdleThread = task.spawn(function()
-                    local _rng           = Random.new()
-                    local _lastRemote    = 0   -- tick() tracker untuk remote benign
-                    local _lastNetUpdate = 0   -- tick() tracker untuk force network update
-                    local RS = game:GetService("ReplicatedStorage")
-
-                    while _antiIdleState do
-                        -- Interval acak 180-300 detik antar "aksi" utama
-                        local interval = 180 + _rng:NextInteger(0, 120)
-                        local waited   = 0
-                        while waited < interval and _antiIdleState do
-                            task.wait(1); waited = waited + 1
-                            -- Update status timer setiap 10 detik
-                            if waited % 10 == 0 then
-                                local dur = os.time() - _antiIdleStart
-                                AntiIdleStat(string.format(
-                                    "[ON] Active %02d:%02d:%02d | next action: %ds",
-                                    math.floor(dur/3600), math.floor(dur/60)%60, dur%60,
-                                    interval - waited
-                                ))
-                            end
-
-                            -- [ANTI IDLE 6] Force network update setiap 30 detik:
-                            -- Toggle Humanoid StateEnabled sebentar — memaksa engine
-                            -- mengirim network packet ke server, server tidak anggap idle
-                            local now = tick()
-                            if (now - _lastNetUpdate) >= 30 then
-                                _lastNetUpdate = now
-                                pcall(function()
-                                    local char = LP.Character; if not char then return end
-                                    local hum  = char:FindFirstChildOfClass("Humanoid")
-                                    if not hum or hum.Health <= 0 then return end
-                                    -- Toggle state briefly — tidak visible ke player, tapi server terima update
-                                    hum:SetStateEnabled(Enum.HumanoidStateType.Running, false)
-                                    task.wait(0.016) -- 1 frame
-                                    hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
-                                end)
-                            end
-                        end
-                        if not _antiIdleState then break end
-
-                        -- ── Aksi utama: simulasi aktivitas nyata ──────────────
-
-                        pcall(function()
-                            local char = LP.Character; if not char then return end
-                            local hum  = char:FindFirstChildOfClass("Humanoid")
-                            local hrp  = char:FindFirstChild("HumanoidRootPart")
-                            if not hum or hum.Health <= 0 then return end
-
-                            -- [ANTI IDLE 1] Humanoid:Move() micro-movement
-                            pcall(function()
-                                hum:Move(Vector3.new(0.001, 0, 0))
-                                task.wait(0.05)
-                                hum:Move(Vector3.new(0, 0, 0))
-                            end)
-
-                            -- [ANTI IDLE 2] HRP micro-nudge + restore (tidak terlihat)
-                            pcall(function()
-                                if hrp then
-                                    local cf = hrp.CFrame
-                                    local dx = (_rng:NextNumber() - 0.5) * 0.05
-                                    local dz = (_rng:NextNumber() - 0.5) * 0.05
-                                    hrp.CFrame = cf * CFrame.new(dx, 0, dz)
-                                    task.wait(0.05)
-                                    hrp.CFrame = cf
-                                end
-                            end)
-
-                            task.wait(0.1)
-
-                            -- [ANTI IDLE 3] Camera micro-rotate + restore
-                            pcall(function()
-                                local cam = workspace.CurrentCamera
-                                if cam and cam.CameraType == Enum.CameraType.Custom then
-                                    local cf = cam.CFrame
-                                    cam.CFrame = cf * CFrame.Angles(0, 0.0001 * (_rng:NextNumber() - 0.5), 0)
-                                    task.wait(0.05)
-                                    cam.CFrame = cf
-                                end
-                            end)
-
-                            task.wait(0.05)
-
-                            -- [ANTI IDLE 4] Remote benign setiap 60 detik
-                            pcall(function()
-                                local now = tick()
-                                if (now - _lastRemote) >= 60 then
-                                    _lastRemote = now
-                                    local Remotes = RS:FindFirstChild("Remotes")
-                                    if Remotes then
-                                        local safe = Remotes:FindFirstChild("GetRaidTeamInfos")
-                                                  or Remotes:FindFirstChild("GetCityRaidInfos")
-                                        if safe then pcall(function() safe:InvokeServer() end) end
-                                    end
-                                end
-                            end)
-
-                            -- [ANTI IDLE 5] Simulasi tekan Z via FLa_PressKey
-                            pcall(function()
-                                FLa_PressKey(Enum.KeyCode.Z)
-                            end)
-                        end)
-
-                        AntiIdleStat("[ON] Aksi anti-idle dieksekusi!")
-                    end -- end while
-
-                    _antiIdleThread = nil
-                    AntiIdleStat("Idle - Toggle OFF")
-                end)
+                _StartAntiAfk()
             else
-                _antiIdleStart = nil
-                AntiIdleStat("Idle - Enable untuk START")
+                _StopAntiAfk()
             end
         end,
     })
 
-    -- Expose setter Anti Idle ke global (dibaca Config panel saat restore)
+    -- Expose setter Anti AFK ke global (dibaca Config panel saat restore)
     _setAntiAfkToggle = function(v)
-        _antiIdleState = v
-        if _antiIdleToggleEl then pcall(function() _antiIdleToggleEl:Set(v) end) end
+        _antiIdleState = v == true
+        if _antiIdleToggleEl then pcall(function() _antiIdleToggleEl:Set(_antiIdleState) end) end
     end
     _visAntiAfk = function(v)
-        if _antiIdleToggleEl then pcall(function() _antiIdleToggleEl:Set(v, false) end) end
+        if _antiIdleToggleEl then pcall(function() _antiIdleToggleEl:Set(v == true, false) end) end
     end
 
     -- Expose setter WalkSpeed ke global (dibaca Config panel saat restore)
@@ -15987,6 +16174,7 @@ do
         Default  = false,
         Callback = function(on)
             _flyState = on
+            _flyRunningState = on
             if on then
                 StartFly()
             else
@@ -16005,6 +16193,7 @@ do
         Step     = 10,
         Callback = function(val)
             _flySpeed = math.clamp(math.floor(val), 10, 300)
+            _flySpeedState = _flySpeed
         end,
     })
 
@@ -16020,6 +16209,7 @@ do
     -- Expose setter Fly ke global (dibaca Config panel saat restore)
     _setFlyToggle = function(v)
         _flyState = v
+        _flyRunningState = v
         if _flyToggleEl then pcall(function() _flyToggleEl:Set(v) end) end
     end
     _visFly = function(v)
@@ -16027,6 +16217,7 @@ do
     end
     _setFlySpeedSlider = function(v)
         _flySpeed = math.clamp(math.floor(v), 10, 300)
+        _flySpeedState = _flySpeed
         if _flySpeedSlider then pcall(function() _flySpeedSlider:Set(_flySpeed) end) end
     end
 
@@ -16108,6 +16299,7 @@ do
         Default  = false,
         Callback = function(on)
             _espState = on
+            _espRunningState = on
             if on then EnableESP() else DisableESP() end
         end,
     })
@@ -16115,6 +16307,7 @@ do
     -- Expose setter ESP ke global (dibaca Config panel saat restore)
     _setESPToggle = function(v)
         _espState = v
+        _espRunningState = v
         if _espToggleEl then pcall(function() _espToggleEl:Set(v) end) end
     end
     _visESP = function(v)
@@ -16387,6 +16580,18 @@ do
             end,
         })
         _HR_RPT.ddEls[si] = ddEl
+        _HR_RPT.slotRefreshFns = _HR_RPT.slotRefreshFns or {}
+        _HR_RPT.slotRefreshFns[si_l] = function()
+            if ddEl and ddEl.Select then
+                local names = {}
+                for _, q in ipairs(QUIRK_LIST_PER_SLOT[si_l]) do
+                    if _HR_RPT.slotTarget[si_l][q.id] then
+                        table.insert(names, q.name)
+                    end
+                end
+                pcall(function() ddEl:Select(names) end)
+            end
+        end
     end
 
     -- Toggle Auto Roll Hero
@@ -16818,14 +17023,14 @@ do
         })
         -- Capture refresh fn untuk Config restore
         _WR_RPT.slotRefreshFns[si_l] = function()
-            if ddEl and ddEl.Set then
+            if ddEl and ddEl.Select then
                 local names = {}
                 for _, q in ipairs(W_QUIRK_LIST_PER_SLOT[si_l]) do
                     if _WR_RPT.slotTarget[si_l][q.id] then
                         table.insert(names, q.name)
                     end
                 end
-                ddEl:Set(names)
+                pcall(function() ddEl:Select(names) end)
             end
         end
     end
@@ -17532,12 +17737,12 @@ do
             end,
         })
         _PGR_RPT.ddRefreshFns[msi_l] = function()
-            if ddEl and ddEl.Set then
+            if ddEl and ddEl.Select then
                 local names = {}
                 for _, g in ipairs(PG_GRADES_PER_MACHINE[msi_l]) do
                     if _PGR_RPT.targets[msi_l][g.id] then table.insert(names, g.name) end
                 end
-                ddEl:Set(names)
+                pcall(function() ddEl:Select(names) end)
             end
         end
         local toggleEl = pgrSection:Toggle({
@@ -17659,25 +17864,11 @@ do
         if _layer0Active then return end
         _layer0Active = true
 
-        -- Cache remote objects saat setup (resolve dulu kalau belum pernah
-        -- dipanggil dari titik reroll manapun -- SetupUniversalSpy bisa
-        -- terpanggil independen dari urutan reroll di atas)
+        -- Cache remote objects saat setup
         ResolveRE("RandomHeroQuirk",   "RandomHeroQuirk", 10)
         ResolveRE("AutoHeroQuirk",     "AutoRandomHeroQuirk", 10)
         ResolveRE("RandomWeaponQuirk", "RandomWeaponQuirk", 10)
         ResolveRE("RandomPetGearGrade","RandomHeroEquipGrade", 10)
-        local _rHero      = RE.RandomHeroQuirk
-        local _rAuto      = RE.AutoHeroQuirk
-        local _rWeapon    = RE.RandomWeaponQuirk
-        local _rPetG      = RE.RandomPetGearGrade
-        local _rHeroSkill = RE.HeroUseSkill  -- untuk capture GUID saat combat biasa
-
-        -- [FIX GUID PET GEAR] Nama remote sebagai fallback jika object reference meleset
-        -- SimpleSpy confirmed: RandomHeroEquipGrade:InvokeServer({guid=..., drawId=980001})
-        local _PET_GEAR_REMOTE_NAMES = {
-            ["RandomHeroEquipGrade"]     = true,
-            ["AutoRandomHeroEquipGrade"] = true,
-        }
 
         -- Capture weaponGuid dari arg table ke _WR_RPT.guid
         local function _captureWeaponGuid(arg1)
@@ -17690,141 +17881,175 @@ do
             end
         end
 
-        -- _capturePetGearGuid sudah diangkat ke level do block di atas (scope fix)
+        -- [FIX C STACK OVERFLOW] Tidak lagi memasang hookmetamethod(game, "__namecall", newcclosure(...))
+        -- yang membungkus setiap FindFirstChild/GetService/Tween/GetServerTimeNow di seluruh game
+        -- dan memicu C stack overflow. Semua remote reroll & skill game dikirim lewat
+        -- ProtocolManager.SendMessage / ProtocolManager.clientCall, jadi cukup wrap table Lua-nya
+        -- sekali via getgenv()._FLa_ProtoSpy (zero C-stack, aman di-execute berulang kali).
+        local _genv = (getgenv and getgenv()) or _G
+        local _spyState = _genv._FLa_ProtoSpy
+        if type(_spyState) ~= "table" then
+            _spyState = { wrappedCalls = {} }
+            _genv._FLa_ProtoSpy = _spyState
+        end
 
-        local hookOk = false
+        _spyState.onCall = function(protoName, arg1)
+            if _ourCall or type(arg1) ~= "table" then return end
+            if protoName == "HeroUseSkill" then
+                if IsValidGUID(arg1.heroGuid) and HERO_GUIDS then
+                    local dup = false
+                    for _, g in ipairs(HERO_GUIDS) do
+                        if g == arg1.heroGuid then dup = true; break end
+                    end
+                    if not dup then table.insert(HERO_GUIDS, arg1.heroGuid) end
+                end
+            elseif protoName == "RandomHeroQuirk" or protoName == "AutoRandomHeroQuirk" then
+                pcall(_captureHeroGuid, arg1)
+            elseif protoName == "RandomWeaponQuirk" or protoName == "AutoRandomWeaponQuirk" then
+                pcall(_captureWeaponGuid, arg1)
+            elseif protoName == "RandomHeroEquipGrade" or protoName == "AutoRandomHeroEquipGrade" then
+                pcall(_capturePetGearGuid, arg1)
+            end
+        end
+
+        local _TARGET_PROTOS = {
+            HeroUseSkill             = true,
+            RandomHeroQuirk          = true,
+            AutoRandomHeroQuirk      = true,
+            RandomWeaponQuirk        = true,
+            AutoRandomWeaponQuirk    = true,
+            RandomHeroEquipGrade     = true,
+            AutoRandomHeroEquipGrade = true,
+        }
+
         pcall(function()
-            if not FLa_CanHook() then return end
-            local mt = getrawmetatable(game)
-            if not mt then return end
+            local rs = game:GetService("ReplicatedStorage")
+            local protoMod = rs:FindFirstChild("Scripts")
+                and rs.Scripts:FindFirstChild("Share")
+                and rs.Scripts.Share:FindFirstChild("Manager")
+                and rs.Scripts.Share.Manager:FindFirstChild("ProtocolManager")
+            if not protoMod then return end
+            local PM = (FLa_SafeRequire and FLa_SafeRequire(protoMod)) or require(protoMod)
+            if type(PM) ~= "table" then return end
 
-            -- [FIX HOOK RELIABILITY] _old di-forward-declare, baru diisi SETELAH
-            -- hook benar2 terpasang (lewat hookmetamethod ATAU raw mt.__namecall).
-            -- Versi lama: "local _old = mt.__namecall; if not _old then return end"
-            -- -> kalau __namecall kebaca nil di executor ini (belum pernah disentuh
-            -- hook resmi apapun), SetupUniversalSpy() diam2 GAGAL total, hookOk
-            -- tetap false, capture GUID jatuh ke fallback poll 2 detik yang kurang
-            -- akurat/telat. Ini pola persis kenapa GUID cuma "muncul" kalau
-            -- SimpleSpy dibuka bareng: SimpleSpy masang hook-nya sendiri (lazimnya
-            -- lewat hookmetamethod), __namecall jadi "kesentuh" & valid duluan,
-            -- baru sesudah itu punya kita kebagian ikut nempel. Fix: hookmetamethod
-            -- jadi jalur utama (gak bakal nil walau belum ada yang hook duluan),
-            -- raw metatable cuma fallback kalau executor beneran gak nyediain
-            -- hookmetamethod sama sekali.
-            local _old
-
-            local _spyFn = newcclosure(function(self, ...)
-                local _m = ""
-                pcall(function() _m = getnamecallmethod() end)
-
-                -- Pass-through semua method selain FireServer/InvokeServer
-                if _m ~= "FireServer" and _m ~= "InvokeServer" then
-                    return _old(self, ...)
-                end
-
-                local arg1 = select(1, ...)
-
-                -- ── HeroUseSkill: capture heroGuid ke HERO_GUIDS saat combat ──
-                if self == _rHeroSkill and not _ourCall then
-                    if type(arg1)=="table" and IsValidGUID(arg1.heroGuid) then
-                        if HERO_GUIDS then
-                            local dup=false
-                            for _,g in ipairs(HERO_GUIDS) do
-                                if g==arg1.heroGuid then dup=true; break end
-                            end
-                            if not dup then table.insert(HERO_GUIDS, arg1.heroGuid) end
+            local function _wrapTargetCalls()
+                if type(PM.clientCall) ~= "table" then return end
+                for pName in pairs(_TARGET_PROTOS) do
+                    local fn = PM.clientCall[pName]
+                    if type(fn) == "function" and not _spyState.wrappedCalls[fn] then
+                        local origFn = fn
+                        local wrappedFn = function(arg1, ...)
+                            local cb = _spyState.onCall
+                            if cb then pcall(cb, pName, arg1) end
+                            return origFn(arg1, ...)
                         end
-                    end
-                    return _old(self, ...)
-                end
-
-                -- ── Bukan remote target kita → pass through ──────────────────
-                -- [FIX] dual check: object reference ATAU nama remote
-                -- (object ref bisa meleset jika WaitForChild return instance berbeda)
-                local _selfName = ""
-                pcall(function() _selfName = self.Name end)
-                local _isPetGear = (self == _rPetG) or (_PET_GEAR_REMOTE_NAMES[_selfName] == true)
-                if self~=_rHero and self~=_rAuto and self~=_rWeapon and not _isPetGear then
-                    return _old(self, ...)
-                end
-
-                -- Jalankan remote DULU (tanpa pcall, jaga context namecall)
-                local r1,r2,r3,r4,r5 = _old(self, ...)
-
-                -- Capture hanya jika bukan panggilan kita sendiri
-                if not _ourCall then
-                    if self == _rHero or self == _rAuto then
-                        pcall(_captureHeroGuid, arg1)
-                    elseif self == _rWeapon then
-                        pcall(_captureWeaponGuid, arg1)
-                    elseif _isPetGear then
-                        -- [FIX] pakai _isPetGear (name-based) bukan self==_rPetG
-                        pcall(_capturePetGearGuid, arg1)
+                        _spyState.wrappedCalls[wrappedFn] = true
+                        PM.clientCall[pName] = wrappedFn
                     end
                 end
-
-                return r1,r2,r3,r4,r5
-            end)
-
-            -- [FIX] hookmetamethod diprioritaskan (cara yang sama kayak SimpleSpy
-            -- & kebanyakan spy tool) -- raw mt.__namecall cuma fallback kalau
-            -- executor beneran gak nyediain hookmetamethod.
-            if type(hookmetamethod) == "function" then
-                _old = hookmetamethod(game, "__namecall", _spyFn)
-            else
-                _old = mt.__namecall or function(s, ...)
-                    return s[getnamecallmethod()](s, ...)
-                end
-                setreadonly(mt, false)
-                mt.__namecall = _spyFn
-                setreadonly(mt, true)
             end
 
-            _G.__FLa_SpyFn = _spyFn  -- referensi dipakai watchdog re-assert (lihat InitAllCaptureLayers)
-            hookOk = true
+            if not _spyState.initHooked and type(PM.InitClientProtocol) == "function" then
+                local origInit = PM.InitClientProtocol
+                PM.InitClientProtocol = function(...)
+                    local r = origInit(...)
+                    pcall(_wrapTargetCalls)
+                    return r
+                end
+                _spyState.initHooked = true
+            end
+
+            if not _spyState.sendHooked and type(PM.SendMessage) == "function" then
+                local origSend = PM.SendMessage
+                PM.SendMessage = function(a1, a2, ...)
+                    if type(a1) == "string" and _TARGET_PROTOS[a1] then
+                        local cb = _spyState.onCall
+                        if cb then pcall(cb, a1, a2) end
+                    end
+                    return origSend(a1, a2, ...)
+                end
+                _spyState.sendHooked = true
+            end
+
+            _wrapTargetCalls()
         end)
 
-        if not hookOk then
-            -- Fallback: polling PlayerManager tiap 2 detik
-            task.spawn(function()
-                while LP and LP.Parent do
-                    task.wait(2)
-                    pcall(function()
-                        -- [v5] FLa_SafeRequire: auto upgrade thread identity ke 6 sebelum require
-                        local _pm = FLa_SafeRequire and FLa_SafeRequire(game:GetService("ReplicatedStorage").Scripts.Client.Manager.PlayerManager)
-                            or require(game:GetService("ReplicatedStorage").Scripts.Client.Manager.PlayerManager)
-                        if not _pm or not _pm.localPlayerData then return end
-                        local heroes = _pm.localPlayerData.heros or _pm.localPlayerData.heroes
-                        if heroes then
-                            for guid, data in pairs(heroes) do
-                                if IsValidGUID(guid) and data.isEquip then
-                                    if HERO_GUIDS then
-                                        local dup=false
-                                        for _,ex in ipairs(HERO_GUIDS) do if ex==guid then dup=true; break end end
-                                        if not dup then table.insert(HERO_GUIDS,guid) end
-                                    end
-                                    if _HR_RPT and (_HR_RPT.guid==nil or _HR_RPT.guid=="") then
-                                        _HR_RPT.guid = guid
-                                        _HR_RPT.needsRefresh = true
-                                    end
+        -- Poller ringan UIManager + PlayerManager (auto-stop saat script di-re-execute)
+        local _pollToken = {}
+        _genv._FLa_CaptureToken = _pollToken
+
+        task.spawn(function()
+            while LP and LP.Parent and _genv._FLa_CaptureToken == _pollToken do
+                pcall(function()
+                    local rs = game:GetService("ReplicatedStorage")
+                    local clientScripts = rs:FindFirstChild("Scripts") and rs.Scripts:FindFirstChild("Client")
+                    local mgr = clientScripts and clientScripts:FindFirstChild("Manager")
+                    if not mgr then return end
+
+                    -- 1) Baca pilihan aktif langsung dari UIManager.panelDict
+                    local uiMod = mgr:FindFirstChild("UIManager")
+                    local uiMgr = uiMod and ((FLa_SafeRequire and FLa_SafeRequire(uiMod)) or require(uiMod))
+                    local panels = uiMgr and uiMgr.panelDict
+                    if type(panels) == "table" then
+                        local qHero = panels["QuirkNewPanel"]
+                        if qHero and IsValidGUID(qHero.selectHeroGuid) then
+                            if _HR_RPT and _HR_RPT.guid ~= qHero.selectHeroGuid then
+                                _captureHeroGuid({ heroGuid = qHero.selectHeroGuid })
+                            end
+                        end
+
+                        local qWep = panels["QuirkWeaponPanel"]
+                        if qWep and IsValidGUID(qWep.selectWeaponGuid) then
+                            if _WR_RPT and _WR_RPT.guid ~= qWep.selectWeaponGuid then
+                                _captureWeaponGuid({ guid = qWep.selectWeaponGuid })
+                            end
+                        end
+
+                        local qPG = panels["HeroEquipGradePanel"]
+                        if qPG and IsValidGUID(qPG.selectHeroEquipGuid) and type(qPG.drawId) == "number" then
+                            local si = ({[980001]=1, [980002]=2, [980003]=3})[qPG.drawId]
+                            if si and _PGR_RPT and _PGR_RPT.guids[si] ~= qPG.selectHeroEquipGuid then
+                                _capturePetGearGuid({ guid = qPG.selectHeroEquipGuid, drawId = qPG.drawId })
+                            end
+                        end
+                    end
+
+                    -- 2) Fallback equipped hero & weapon dari PlayerManager
+                    local pmMod = mgr:FindFirstChild("PlayerManager")
+                    local _pm = pmMod and ((FLa_SafeRequire and FLa_SafeRequire(pmMod)) or require(pmMod))
+                    if not _pm or not _pm.localPlayerData then return end
+
+                    local heroes = _pm.localPlayerData.heros or _pm.localPlayerData.heroes
+                    if heroes then
+                        for guid, data in pairs(heroes) do
+                            if IsValidGUID(guid) and data.isEquip then
+                                if HERO_GUIDS then
+                                    local dup = false
+                                    for _, ex in ipairs(HERO_GUIDS) do if ex == guid then dup = true; break end end
+                                    if not dup then table.insert(HERO_GUIDS, guid) end
+                                end
+                                if _HR_RPT and (_HR_RPT.guid == nil or _HR_RPT.guid == "") then
+                                    _HR_RPT.guid = guid
+                                    _HR_RPT.needsRefresh = true
                                 end
                             end
                         end
-                    -- Weapon GUID fallback
-                        local weapons = _pm.localPlayerData.weapons
-                        if weapons and _WR_RPT and (_WR_RPT.guid==nil or _WR_RPT.guid=="") then
-                            for guid, data in pairs(weapons) do
-                                if IsValidGUID(guid) and data.isEquip then
-                                    _WR_RPT.guid = guid
-                                    _WR_RPT.needsRefresh = true
-                                    break
-                                end
+                    end
+
+                    local weapons = _pm.localPlayerData.weapons
+                    if weapons and _WR_RPT and (_WR_RPT.guid == nil or _WR_RPT.guid == "") then
+                        for guid, data in pairs(weapons) do
+                            if IsValidGUID(guid) and data.isEquip then
+                                _WR_RPT.guid = guid
+                                _WR_RPT.needsRefresh = true
+                                break
                             end
                         end
-                    end)
-                end
-            end)
-        end
+                    end
+                end)
+                task.wait(1.5)
+            end
+        end)
     end
 
     InitAllCaptureLayers = function()
@@ -17977,6 +18202,11 @@ do
                 end
             end,
         })
+    end
+
+    _HALO_RPT = _H
+    _setHaloToggle = function(hi, on)
+        if _H.toggleEls[hi] then pcall(function() _H.toggleEls[hi]:Set(on == true) end) end
     end
 
     -- ── Heartbeat poller (CLAUDE.md §3 — SetDesc tidak boleh dari spy/defer) ──
@@ -18282,6 +18512,12 @@ do
                 end
             end,
         })
+    end
+
+    _ORN_RPT = _O
+    _O.count = NM
+    _setOrnToggle = function(mi, on)
+        if _O.toggleEls[mi] then pcall(function() _O.toggleEls[mi]:Set(on == true) end) end
     end
 
     -- ── Heartbeat poller ───────────────────────────────────────────────────
@@ -19397,13 +19633,6 @@ _setWebhookUrlVis = _setWebhookUrlVis or nil  -- setter visual URL textbox (fn(s
 UpdatePlatformLbl = UpdatePlatformLbl or nil  -- fn() update label platform
 FlushWebhookPending = FlushWebhookPending or nil -- fn() flush buffer webhook
 
--- ── WhatsApp Notif state (via OpenWA self-hosted) ──────────────────────────
-_waEnabled       = _waEnabled       or false
-_waTargetNumber  = _waTargetNumber  or ""   -- nomor WA tujuan (diisi user)
-_setWaNumberVis  = _setWaNumberVis  or nil  -- setter visual textbox nomor (fn(string))
-_setWaToggle     = _setWaToggle     or nil  -- setter toggle WA (fn(bool))
-FlushWaPending   = FlushWaPending   or nil  -- fn() flush buffer WA
-
 do -- WEBHOOK SYSTEM wrapped do-block (free top-level locals)
 
 -- Helper: dapatkan request function (support semua executor)
@@ -19652,16 +19881,6 @@ _WH.AddLine = function(text)
     end)
 end
 
--- Hook: numpang di _WH.AddLine supaya WhatsApp Notif ikut ke-trigger
--- dari titik yang sama dengan Discord, tanpa perlu ubah ParseChatLine.
-do
-    local _origWHAddLine = _WH.AddLine
-    _WH.AddLine = function(text)
-        _origWHAddLine(text)                        -- logic Discord asli, tidak berubah
-        if _WA_AddLine then _WA_AddLine(text) end    -- tambahan: WhatsApp notif
-    end
-end
-
 -- Alias agar kode lain tidak error
 _WH.SendRaid     = function(url) _whFlushBuffer(url) end
 SendWebhookRaid  = function(url) _whFlushBuffer(url) end
@@ -19765,323 +19984,6 @@ _WH.VerifyWebhookUrl = function(url, onValid, onInvalid)
 end
 
 end -- end do WEBHOOK SYSTEM
-
--- ============================================================================
--- WHATSAPP NOTIF SYSTEM - via OpenWA (self-hosted WhatsApp API Gateway)
--- Numpang di buffer parsing yang sama dengan webhook Discord (_WH.AddLine),
--- tapi kirim sebagai teks polos (bukan embed) ke server OpenWA milik developer.
--- ============================================================================
-do -- WHATSAPP NOTIF SYSTEM
-
-    -- ── KONFIGURASI SERVER OPENWA (hardcode, milik developer script) ────────
-    -- GANTI 3 baris ini dengan server OpenWA kamu sendiri sebelum publish!
-    local OPENWA_SERVER_URL = "https://open-wa-webhook--bregass2310.replit.app"
-	local OPENWA_API_KEY    = "owa_k1_5ef155c241b128fe4a9905f8ab5203c667a72644e107e3dcb2de96df93e60539"
-	local OPENWA_SESSION_ID = "8d5ad5d8-fa53-4000-b4d9-b6cb6a373808"
-
-    local function _waNormalizeNumber(num)
-        num = tostring(num or ""):match("^%s*(.-)%s*$") or ""
-        num = num:gsub("[%+%-%s%(%)]", "")
-        return num
-    end
-
-    -- Deteksi kesalahan umum: user isi format lokal (mis. 08xx ala Indonesia,
-    -- 0xxx ala banyak negara lain) tanpa kode negara di depan. Bukan validasi
-    -- ketat per-negara (nggak realistis untuk semua negara), cuma jaring pengaman
-    -- kesalahan paling sering terjadi.
-    local function _waLooksLikeMissingCountryCode(num)
-        return num:sub(1, 1) == "0"
-    end
-
-    local function _waToChatId(num)
-        return _waNormalizeNumber(num) .. "@c.us"
-    end
-
-    -- Kirim satu pesan teks polos ke OpenWA -> WhatsApp
-    -- return: true/false, errMsg
-    local function _waDoSend(text)
-        local reqFunc = FLa_GetRequest() -- [FLa COMPAT] adaptive semua executor
-        if not reqFunc then
-            pcall(function() warn("[ASH WA] ERROR: Executor tidak support HTTP request!") end)
-            return false, "Executor tidak support HTTP"
-        end
-        local num = _waNormalizeNumber(_waTargetNumber)
-        if num == "" then
-            return false, "Nomor WA tujuan belum diisi"
-        end
-
-        local HS  = game:GetService("HttpService")
-        local url = OPENWA_SERVER_URL .. "/api/sessions/" .. OPENWA_SESSION_ID .. "/messages/send-text"
-
-        local ok, res, errMsg = false, nil, nil
-        local callOk, callErr = pcall(function()
-            res = reqFunc({
-                Url     = url,
-                Method  = "POST",
-                Headers = {
-                    ["Content-Type"] = "application/json",
-                    ["X-API-Key"]    = OPENWA_API_KEY,
-                },
-                Body = HS:JSONEncode({
-                    chatId = _waToChatId(num),
-                    text   = text,
-                }),
-            })
-        end)
-
-        if not callOk then
-            errMsg = "HTTP error: " .. tostring(callErr):sub(1, 60)
-            pcall(function() warn("[ASH WA] " .. errMsg) end)
-            return false, errMsg
-        end
-
-        if res and type(res) == "table" then
-            local sc = res.StatusCode or res.status or 0
-            ok = (sc >= 200 and sc < 300)
-            if not ok then
-                errMsg = "HTTP " .. sc .. (res.Body and (" - " .. tostring(res.Body):sub(1, 60)) or "")
-                pcall(function() warn("[ASH WA] Gagal: " .. errMsg) end)
-            end
-        elseif res ~= nil then
-            ok = true
-        else
-            errMsg = "Tidak ada response dari server"
-        end
-        return ok, errMsg
-    end
-
-    -- Cek status server OpenWA + status koneksi session WA (bukan cuma kirim pesan)
-    -- Dipakai supaya user tahu PASTI: server mati? atau server hidup tapi WA-nya
-    -- kepencet logout/perlu scan ulang QR?
-    -- return: statusCode ("server_down" | "session_disconnected" | "ok" | "unknown"), detailMsg
-    local function _waCheckServerStatus()
-        local reqFunc = FLa_GetRequest()
-        if not reqFunc then
-            return "unknown", "Executor tidak support HTTP"
-        end
-
-        local HS = game:GetService("HttpService")
-
-        -- 1) Cek server hidup via /api/health (endpoint publik, tidak perlu API key)
-        local healthOk, healthRes = pcall(function()
-            return reqFunc({
-                Url    = OPENWA_SERVER_URL .. "/api/health",
-                Method = "GET",
-            })
-        end)
-
-        if not healthOk or not healthRes then
-            return "server_down", "Server OpenWA tidak bisa dihubungi (mungkin sleep/mati)"
-        end
-
-        local healthSc = (type(healthRes) == "table") and (healthRes.StatusCode or healthRes.status or 0) or 0
-        if healthSc < 200 or healthSc >= 300 then
-            return "server_down", "Server OpenWA merespon error (HTTP " .. tostring(healthSc) .. ")"
-        end
-
-        -- 2) Server hidup -> cek status session WA-nya (perlu API key)
-        local sessOk, sessRes = pcall(function()
-            return reqFunc({
-                Url     = OPENWA_SERVER_URL .. "/api/sessions/" .. OPENWA_SESSION_ID,
-                Method  = "GET",
-                Headers = { ["X-API-Key"] = OPENWA_API_KEY },
-            })
-        end)
-
-        if not sessOk or not sessRes then
-            return "server_down", "Server hidup tapi endpoint session tidak merespon"
-        end
-
-        local sessSc = (type(sessRes) == "table") and (sessRes.StatusCode or sessRes.status or 0) or 0
-        if sessSc < 200 or sessSc >= 300 then
-            return "server_down", "Gagal cek status session (HTTP " .. tostring(sessSc) .. ")"
-        end
-
-        local body = (type(sessRes) == "table") and sessRes.Body or nil
-        if not body then
-            return "unknown", "Server hidup, tapi respon session kosong"
-        end
-
-        local decodeOk, decoded = pcall(function() return HS:JSONDecode(body) end)
-        if not decodeOk or type(decoded) ~= "table" then
-            return "unknown", "Server hidup, tapi respon session tidak terbaca"
-        end
-
-        local status = decoded.status
-        if status == "ready" then
-            return "ok", "Server & WhatsApp aktif normal"
-        elseif status then
-            return "session_disconnected", "Server hidup, tapi WA status: " .. tostring(status) .. " (developer perlu scan ulang QR)"
-        end
-
-        return "unknown", "Server hidup, status session tidak diketahui"
-    end
-
-    -- ── Buffer & debounce KHUSUS WA (independen dari buffer Discord) ────────
-    local _waBuffer      = {}
-    local _waBufferTimer = nil
-    local _waLastSent    = 0
-
-    local GRADE_RANK_W_WA = {
-        ["E"]=1,["D"]=2,["C"]=3,["B"]=4,["A"]=5,["S"]=6,["SS"]=7,
-        ["G"]=8,["N"]=9,["M"]=10,["M+"]=11,["M++"]=12,["XM"]=15,["ULT"]=17,["GOD"]=18,
-    }
-
-    local function _waExtractGradeLast(t)
-        for _, pat in ipairs({"M%+%+","M%+","SS","XM","ULT","GOD","M"}) do
-            if t:find("%["..pat.."]", 1, false) then
-                local last = nil
-                for m in t:gmatch("%["..pat.."]") do last = m end
-                if last then return last:match("%[(.+)%]"):upper() end
-            end
-        end
-        local last = nil
-        for bracket in t:gmatch("%[([^%]]+)%]") do
-            local up = bracket:upper()
-            if up:match("^[EDCBAGSN]$") then last = up end
-        end
-        return last
-    end
-
-    -- Flush buffer WA -> format teks polos, kirim ke OpenWA
-    local _waFlushBuffer
-    _waFlushBuffer = function()
-        if #_waBuffer == 0 then return end
-        local lines = _waBuffer
-        _waBuffer    = {}
-        _waLastSent  = tick()
-
-        local function _gradeFor(mapNum, isAscension)
-            local g = GetBestGrade(mapNum, isAscension)
-            if g and g ~= "?" then return g end
-            if isAscension then
-                return (_runeGradeCache and (_runeGradeCache[-mapNum] or _runeGradeCache[mapNum])) or "?"
-            else
-                return (_runeGradeCache and _runeGradeCache[mapNum]) or "?"
-            end
-        end
-
-        local entries_normal, entries_at = {}, {}
-        local topGrade = "E"
-
-        for _, line in ipairs(lines) do
-            local isAT = line:find("Ascension Tower", 1, true)
-            if isAT then
-                local towerNum = tonumber(line:match("Ascension Tower (%d+)"))
-                local grade    = towerNum and _gradeFor(towerNum, true) or _waExtractGradeLast(line) or "?"
-                if (GRADE_RANK_W_WA[grade] or 0) > (GRADE_RANK_W_WA[topGrade] or 0) then topGrade = grade end
-                table.insert(entries_at, { mapNum = towerNum, grade = grade, raw = line })
-            else
-                local mapNum = tonumber(line:match("appeared in (%d+)"))
-                local grade  = mapNum and _gradeFor(mapNum, false) or _waExtractGradeLast(line) or "?"
-                if (GRADE_RANK_W_WA[grade] or 0) > (GRADE_RANK_W_WA[topGrade] or 0) then topGrade = grade end
-                local mapName = (MAP_NAMES and mapNum and MAP_NAMES[mapNum]) or (mapNum and ("Map "..mapNum)) or "?"
-                table.insert(entries_normal, { mapNum = mapNum, mapName = mapName, grade = grade, raw = line })
-            end
-        end
-
-        local total = #entries_normal + #entries_at
-        if total == 0 then return end
-
-        -- Format teks polos untuk WhatsApp (WA tidak support embed Discord)
-        local parts = {}
-        table.insert(parts, "*[RAID OPEN]* Rank " .. topGrade)
-        table.insert(parts, "Total: " .. total .. " raid aktif")
-        table.insert(parts, "")
-
-        if #entries_normal > 0 then
-            table.insert(parts, "*Normal Raid (" .. #entries_normal .. ")*")
-            for _, e in ipairs(entries_normal) do
-                local gradeStr = e.grade ~= "?" and ("[" .. e.grade .. "]") or "[?]"
-                local mapStr   = e.mapNum and ("Map " .. e.mapNum .. " - " .. e.mapName) or e.raw
-                table.insert(parts, gradeStr .. " " .. mapStr)
-            end
-            table.insert(parts, "")
-        end
-
-        if #entries_at > 0 then
-            table.insert(parts, "*Ascension Tower (" .. #entries_at .. ")*")
-            for _, e in ipairs(entries_at) do
-                local gradeStr = e.grade ~= "?" and ("[" .. e.grade .. "]") or "[?]"
-                local tStr     = e.mapNum and ("Tower " .. e.mapNum) or "Tower ?"
-                table.insert(parts, gradeStr .. " " .. tStr)
-            end
-            table.insert(parts, "")
-        end
-
-        table.insert(parts, "Server: " .. GetCachedServerId())
-        table.insert(parts, "Player : " .. _getPlayerInfoLine())
-        table.insert(parts, "Sent at : " .. _getTimestamp())
-
-        local text = table.concat(parts, "\n")
-        _waDoSend(text)
-    end
-
-    -- Dipanggil dari _WH.AddLine (via hook, numpang di titik yang sama dengan
-    -- Discord, TIDAK perlu ubah ParseChatLine sama sekali)
-    _WA_AddLine = function(text)
-        if not _waEnabled then return end
-        local num = _waNormalizeNumber(_waTargetNumber)
-        if num == "" then return end
-
-        for _, existing in ipairs(_waBuffer) do
-            if existing == text then return end
-        end
-        table.insert(_waBuffer, text)
-
-        if _waBufferTimer then pcall(function() task.cancel(_waBufferTimer) end) end
-        _waBufferTimer = task.delay(3, function()
-            _waBufferTimer = nil
-            if (tick() - _waLastSent) < 10 then
-                local sisa = 10 - (tick() - _waLastSent)
-                _waBufferTimer = task.delay(sisa, function()
-                    _waBufferTimer = nil
-                    _waFlushBuffer()
-                end)
-                return
-            end
-            _waFlushBuffer()
-        end)
-    end
-
-    FlushWaPending = function()
-        _waLastSent = 0
-        _waFlushBuffer()
-    end
-
-    -- Cek status server OpenWA (dipanggil dari tombol "Cek Status Server WA")
-    -- onResult(statusCode, detailMsg) dipanggil selalu, baik OK maupun down
-    _WA_CheckStatus = function(onResult)
-        task.spawn(function()
-            local statusCode, detail = _waCheckServerStatus()
-            if onResult then onResult(statusCode, detail) end
-        end)
-    end
-
-    -- Test kirim WA (dipanggil dari tombol "Test WhatsApp")
-    _WA_SendTest = function(onDone, onFail)
-        local num = _waNormalizeNumber(_waTargetNumber)
-        if num == "" then
-            if onFail then onFail("Isi nomor WA tujuan dulu") end
-            return
-        end
-        if _waLooksLikeMissingCountryCode(num) then
-            if onFail then
-                onFail("Nomor diawali 0 -- kemungkinan lupa kode negara (cth: Indonesia 62, Malaysia 60, dst). Hapus angka 0 di depan, ganti dengan kode negara.")
-            end
-            return
-        end
-        task.spawn(function()
-            local ok, err = _waDoSend("[TEST] Pesan Notif Webhook RAID/ASC berhasil tersambung! \240\159\154\128")
-            if ok then
-                if onDone then onDone() end
-            else
-                if onFail then onFail(err or "Unknown error") end
-            end
-        end)
-    end
-
-end -- end do WHATSAPP NOTIF SYSTEM
 
 -- ============================================================================
 -- WEBHOOK TAB UI
@@ -20200,170 +20102,6 @@ do
                 function(err)
                     if _done then return end; _done = true
                     pcall(function() warn("[ASH Webhook] Test: "..tostring(err)) end)
-                end
-            )
-        end,
-    })
-
-    -- ── SECTION: WhatsApp Notif (terpisah dari Discord) ─────────────────────
-    WebhookTab:Section({ Title = "WhatsApp Notif", Icon = "message-circle" })
-
-    local _waInputElement = WebhookTab:Input({
-        Flag        = "waTargetNumber",
-        Title       = "Nomor WhatsApp Tujuan",
-        Desc        = "Isi nomor WA dengan kode negara (contoh: Indonesia 628xxx, Malaysia 60xxx, US 1xxx). Boleh pakai + atau tidak.",
-        Placeholder = "cth: 628123456789 / 60123456789 / 15551234567",
-        Value       = _waTargetNumber,
-        Callback    = function(val)
-            _waTargetNumber = (val or ""):match("^%s*(.-)%s*$") or ""
-        end,
-    })
-    _setWaNumberVis = function(num)
-        _waTargetNumber = (num or ""):match("^%s*(.-)%s*$") or ""
-        if _waInputElement then
-            pcall(function() _waInputElement:Set(_waTargetNumber) end)
-        end
-    end
-
-    local _waToggleElement = WebhookTab:Toggle({
-        Flag     = "waEnabled",
-        Title    = "ACTIVE WhatsApp Notif",
-        Desc     = "Aktifkan notifikasi Raid Normal & Ascension Tower ke WhatsApp",
-        Value    = _waEnabled,
-        Callback = function(on)
-            if on then
-                local num = (_waTargetNumber or ""):match("^%s*(.-)%s*$") or ""
-                if num == "" then
-                    _waEnabled = false
-                    if _waToggleElement then
-                        pcall(function() _waToggleElement:Set(false, false) end)
-                    end
-                    pcall(function() warn("[ASH WA] Isi nomor WhatsApp tujuan dulu sebelum mengaktifkan!") end)
-                    return
-                end
-            end
-            _waEnabled = on
-            if on then
-                if FlushWaPending then task.spawn(FlushWaPending) end
-            end
-        end,
-    })
-    _setWaToggle = function(v)
-        if v == _waEnabled then return end
-        _waEnabled = v
-        if _waToggleElement then
-            pcall(function() _waToggleElement:Set(v) end)
-        end
-    end
-
-    WebhookTab:Button({
-        Title    = "Cek Status Server WA",
-        Desc     = "Cek apakah server notifikasi WhatsApp developer sedang aktif",
-        Callback = function()
-            local _done = false
-            pcall(function()
-                WindUI:Notify({
-                    Title   = "Cek Status Server WA",
-                    Content = "Sedang mengecek server...",
-                    Duration = 3,
-                })
-            end)
-            task.delay(10, function()
-                if not _done then
-                    _done = true
-                    pcall(function() warn("[ASH WA] Cek Status: Timeout/No HTTP") end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Server WA: TIDAK MERESPON",
-                            Content  = "Timeout / executor tidak support HTTP. Coba lagi beberapa saat.",
-                            Duration = 6,
-                        })
-                    end)
-                end
-            end)
-            _WA_CheckStatus(function(statusCode, detail)
-                if _done then return end; _done = true
-                if statusCode == "ok" then
-                    pcall(function() warn("[ASH WA] Status: [OK] " .. tostring(detail)) end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Server WA: AKTIF ✅",
-                            Content  = tostring(detail),
-                            Duration = 6,
-                        })
-                    end)
-                elseif statusCode == "server_down" then
-                    pcall(function() warn("[ASH WA] Status: [SERVER DOWN] " .. tostring(detail)) end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Server WA: DOWN ❌",
-                            Content  = tostring(detail) .. " — Laporkan ke developer!",
-                            Duration = 8,
-                        })
-                    end)
-                elseif statusCode == "session_disconnected" then
-                    pcall(function() warn("[ASH WA] Status: [WA TERPUTUS] " .. tostring(detail)) end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "WhatsApp Terputus ⚠️",
-                            Content  = tostring(detail) .. " — Laporkan ke developer!",
-                            Duration = 8,
-                        })
-                    end)
-                else
-                    pcall(function() warn("[ASH WA] Status: [TIDAK DIKETAHUI] " .. tostring(detail)) end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Status WA: Tidak Diketahui",
-                            Content  = tostring(detail),
-                            Duration = 6,
-                        })
-                    end)
-                end
-            end)
-        end,
-    })
-
-    WebhookTab:Button({
-        Title    = "Test WhatsApp",
-        Desc     = "Kirim pesan uji coba ke nomor WhatsApp yang diisi",
-        Callback = function()
-            local _done = false
-            task.delay(10, function()
-                if not _done then
-                    _done = true
-                    pcall(function() warn("[ASH WA] Test: Timeout/No HTTP") end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Test WhatsApp: TIDAK MERESPON",
-                            Content  = "Timeout / executor tidak support HTTP.",
-                            Duration = 6,
-                        })
-                    end)
-                end
-            end)
-            _WA_SendTest(
-                function()
-                    if _done then return end; _done = true
-                    pcall(function() warn("[ASH WA] Test: [OK] Sent!") end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Test WhatsApp Berhasil ✅",
-                            Content  = "Pesan uji coba sudah dikirim, cek WhatsApp kamu.",
-                            Duration = 6,
-                        })
-                    end)
-                end,
-                function(err)
-                    if _done then return end; _done = true
-                    pcall(function() warn("[ASH WA] Test: " .. tostring(err)) end)
-                    pcall(function()
-                        WindUI:Notify({
-                            Title    = "Test WhatsApp Gagal ❌",
-                            Content  = tostring(err or "Unknown error"),
-                            Duration = 8,
-                        })
-                    end)
                 end
             )
         end,
@@ -20524,6 +20262,8 @@ do
         cfg.decompGemOn       = _autoDecompGemState or false
         cfg.gemMinLevel       = _gemMinLevelState or 1
         cfg.gemMaxLevel       = _gemMaxLevelState or 1
+        cfg.mergeGemCount     = _mgCountState or 1
+        cfg.mergeGemOn        = _mergeGemRunningState or false
 
         -- ── HIDE TAB ──────────────────────────────────────────────────────
         cfg.hideRerollChat    = _hideRerollChatState or false
@@ -20532,6 +20272,7 @@ do
 
         -- ── FARM TAB ──────────────────────────────────────────────────────
         cfg.randomAttackOn    = _raRunningState or false
+        cfg.farmTAMode        = _farmTAModeState or "By Name"
 
         -- ── ATTACK TAB ────────────────────────────────────────────────────
         cfg.hideReward        = _hideRewardState or false
@@ -20552,7 +20293,10 @@ do
         -- ── PLAYER TAB ────────────────────────────────────────────────────
         cfg.noClipOn      = _noClipState or false
         cfg.antiAfkOn     = _antiIdleState or false
-        cfg.walkSpeed     = _walkSpeedState or 16
+        cfg.walkSpeed     = _walkSpeedState or 160
+        cfg.flyOn         = _flyRunningState or false
+        cfg.flySpeed      = _flySpeedState or 50
+        cfg.espOn         = _espRunningState or false
 
         -- ── AUTOMATION TAB ────────────────────────────────────────────────
         cfg.raidOn        = _raidOn or false
@@ -20626,6 +20370,20 @@ do
         cfg.st2AttackOn  = ST2 and ST2.attackEnabled or false
         cfg.st2WaveCount = ST2 and ST2.waveCount or 0
 
+        if _getHallowConfig then
+            local hc = _getHallowConfig()
+            cfg.hallowOn    = hc.on == true
+            cfg.hallowDelay = hc.delay or 3
+        end
+        if _getJTRConfig then
+            local jc = _getJTRConfig()
+            cfg.jtrIsAsc  = jc.isAsc == true
+            cfg.jtrMapNum = jc.mapNum or 1
+        end
+        if _getDBConfig then
+            cfg.dbConfig = _getDBConfig()
+        end
+
         -- ── REROLL TAB ────────────────────────────────────────────────────
         -- Hero Fastroll
         cfg.heroRollOn   = _HR_RPT and _HR_RPT.running or false
@@ -20649,40 +20407,41 @@ do
                 end
             end
         end
-        -- PetGear
+        -- PetGear (_PGR_RPT)
         cfg.pgrOn      = {false, false, false}
         cfg.pgr100On   = {false, false, false}
         cfg.pgrTargets = {{},{},{}}
-        if PGR then
+        if _PGR_RPT then
             for i = 1, 3 do
-                cfg.pgrOn[i]  = PGR.enOnFlags[i] or false
-                cfg.pgr100On[i] = PGR100 and PGR100.enOnFlags[i] or false
-                for gid, v in pairs(PGR.targets[i]) do
-                    if v then cfg.pgrTargets[i][tostring(gid)] = true end
+                cfg.pgrOn[i]    = (_PGR_RPT.running and _PGR_RPT.running[i]) or false
+                cfg.pgr100On[i] = (_PGR_RPT.x100 and _PGR_RPT.x100[i]) or false
+                if _PGR_RPT.targets and _PGR_RPT.targets[i] then
+                    for gid, v in pairs(_PGR_RPT.targets[i]) do
+                        if v then cfg.pgrTargets[i][tostring(gid)] = true end
+                    end
                 end
             end
         end
-        -- Halo
+        -- Halo (_HALO_RPT)
         cfg.haloOn = {false, false, false}
-        if HALO then
-            for i = 1, 3 do cfg.haloOn[i] = HALO.enOnFlags[i] or false end
+        if _HALO_RPT and _HALO_RPT.running then
+            for i = 1, 3 do cfg.haloOn[i] = _HALO_RPT.running[i] == true end
         end
-        -- Ornament
-        cfg.ornOn      = {}
-        cfg.ornTargets = {}
-        if ORN then
-            local nm = #_ASH_ORN.MACHINES
+        -- Ornament (_ORN_RPT)
+        cfg.ornOn = {}
+        if _ORN_RPT and _ORN_RPT.running then
+            local nm = _ORN_RPT.count or #_ORN_RPT.running
             for i = 1, nm do
-                cfg.ornOn[i]      = ORN.enOnFlags[i] or false
-                cfg.ornTargets[i] = {}
-                for qid, v in pairs(ORN.targets[i]) do
-                    if v then cfg.ornTargets[i][tostring(qid)] = true end
-                end
+                cfg.ornOn[i] = _ORN_RPT.running[i] == true
             end
         end
         -- Merge & Use Potion
-        cfg.mergeOn = _mergeRunningState or false
-        cfg.useOn   = _useRunningState or false
+        cfg.mergeItemName = _mergeSelectedNameState or nil
+        cfg.mergeCount    = _mergeCountState or 1
+        cfg.mergeOn       = _mergeRunningState or false
+        cfg.useItemName   = _useSelectedNameState or nil
+        cfg.useCount      = _useCountState or 1
+        cfg.useOn         = _useRunningState or false
 
         -- ── SETTINGS / WEBHOOK TAB ────────────────────────────────────────
         cfg.webhookEnabled  = _webhookEnabled or false
@@ -20695,10 +20454,6 @@ do
                 if k == (_webhookMode or "both") then cfg.webhookModeIdx = i; break end
             end
         end)
-
-        -- ── WHATSAPP NOTIF ────────────────────────────────────────────────
-        cfg.waEnabled      = _waEnabled or false
-        cfg.waTargetNumber = _waTargetNumber or ""
 
         -- ── THEME ─────────────────────────────────────────────────────────
         cfg.themeTransparency = _G.ThemeTransparency or 50   -- default 50
@@ -20746,6 +20501,24 @@ do
             if _setGemLevelRange and cfg.gemMinLevel and cfg.gemMaxLevel then
                 _setGemLevelRange(cfg.gemMinLevel, cfg.gemMaxLevel)
             end
+            if _setMergeGemCount and cfg.mergeGemCount then
+                _setMergeGemCount(cfg.mergeGemCount)
+            end
+            if _setMergeGemToggle then
+                _setMergeGemToggle(cfg.mergeGemOn == true)
+            end
+            if _setMergePotionConfig then
+                _setMergePotionConfig(cfg.mergeItemName, cfg.mergeCount)
+            end
+            if _setMergeToggle then
+                _setMergeToggle(cfg.mergeOn == true)
+            end
+            if _setUsePotionConfig then
+                _setUsePotionConfig(cfg.useItemName, cfg.useCount)
+            end
+            if _setUseToggle then
+                _setUseToggle(cfg.useOn == true)
+            end
         end)
 
         -- ── HIDE TAB ──────────────────────────────────────────────────────
@@ -20766,6 +20539,7 @@ do
         -- ── FARM TAB ──────────────────────────────────────────────────────
         pcall(function()
             -- flag + el:Set(v) ✓
+            if _setFarmTAMode and cfg.farmTAMode then _setFarmTAMode(cfg.farmTAMode) end
             if _setRAToggle then _setRAToggle(cfg.randomAttackOn == true) end
         end)
 
@@ -20821,6 +20595,9 @@ do
             if _setNoClipToggle  then _setNoClipToggle(cfg.noClipOn == true) end
             if _setAntiAfkToggle then _setAntiAfkToggle(cfg.antiAfkOn == true) end
             if _setSpeedSlider and cfg.walkSpeed then _setSpeedSlider(cfg.walkSpeed) end
+            if _setFlySpeedSlider and cfg.flySpeed then _setFlySpeedSlider(cfg.flySpeed) end
+            if _setFlyToggle then _setFlyToggle(cfg.flyOn == true) end
+            if _setESPToggle then _setESPToggle(cfg.espOn == true) end
         end)
 
         -- ── AUTOMATION: RAID ──────────────────────────────────────────────
@@ -20992,12 +20769,27 @@ do
             end)
         end)
 
-        -- ── AUTOMATION: DUNGEON ───────────────────────────────────────────
+        -- ── AUTOMATION: DUNGEON / HALLOWEEN / JTR / DRAGON BALL ───────────
         pcall(function()
             -- Tidak ada visual toggle di JTR; setter hanya update flag
             task.delay(1.1, function()
                 if _setDungeonToggle then _setDungeonToggle(cfg.dungeonOn == true) end
             end)
+        end)
+        pcall(function()
+            if _setHallowConfig and (cfg.hallowDelay ~= nil or cfg.hallowOn ~= nil) then
+                _setHallowConfig(cfg.hallowDelay, cfg.hallowOn)
+            end
+        end)
+        pcall(function()
+            if _setJTRConfig and (cfg.jtrIsAsc ~= nil or cfg.jtrMapNum ~= nil) then
+                _setJTRConfig(cfg.jtrIsAsc, cfg.jtrMapNum)
+            end
+        end)
+        pcall(function()
+            if _setDBConfig and type(cfg.dbConfig) == "table" then
+                _setDBConfig(cfg.dbConfig)
+            end
         end)
 
         -- ── REROLL TAB ────────────────────────────────────────────────────
@@ -21011,6 +20803,9 @@ do
                             for qid, v in pairs(cfg.heroSlotTarget[si]) do
                                 if v then _HR_RPT.slotTarget[si][tonumber(qid) or qid] = true end
                             end
+                        end
+                        if _HR_RPT.slotRefreshFns and _HR_RPT.slotRefreshFns[si] then
+                            pcall(_HR_RPT.slotRefreshFns[si])
                         end
                     end
                 end
@@ -21031,6 +20826,9 @@ do
                                 if v then _WR_RPT.slotTarget[si][tonumber(qid) or qid] = true end
                             end
                         end
+                        if _WR_RPT.slotRefreshFns and _WR_RPT.slotRefreshFns[si] then
+                            pcall(_WR_RPT.slotRefreshFns[si])
+                        end
                     end
                 end
                 if _setWeaponX100Toggle then _setWeaponX100Toggle(cfg.weaponX100On == true) end
@@ -21039,6 +20837,44 @@ do
                         if _setWeaponRollToggle then _setWeaponRollToggle(cfg.weaponRollOn == true) end
                     end
                 end)
+            end)
+            pcall(function()
+                if _PGR_RPT and _PGR_RPT.targets and type(cfg.pgrTargets) == "table" then
+                    for si = 1, 3 do
+                        for k in pairs(_PGR_RPT.targets[si]) do _PGR_RPT.targets[si][k] = nil end
+                        if type(cfg.pgrTargets[si]) == "table" then
+                            for gid, v in pairs(cfg.pgrTargets[si]) do
+                                if v then _PGR_RPT.targets[si][tonumber(gid) or gid] = true end
+                            end
+                        end
+                        if _PGR_RPT.ddRefreshFns and _PGR_RPT.ddRefreshFns[si] then
+                            pcall(_PGR_RPT.ddRefreshFns[si])
+                        end
+                    end
+                end
+                for si = 1, 3 do
+                    local want100 = type(cfg.pgr100On) == "table" and cfg.pgr100On[si] == true
+                    local want1x  = type(cfg.pgrOn) == "table" and cfg.pgrOn[si] == true
+                    if _setPetGearX100Toggle then _setPetGearX100Toggle(si, want100) end
+                    if not want100 and _setPetGearRollToggle then
+                        _setPetGearRollToggle(si, want1x)
+                    end
+                end
+            end)
+            pcall(function()
+                if type(cfg.haloOn) == "table" and _setHaloToggle then
+                    for hi = 1, 3 do
+                        _setHaloToggle(hi, cfg.haloOn[hi] == true)
+                    end
+                end
+            end)
+            pcall(function()
+                if type(cfg.ornOn) == "table" and _setOrnToggle then
+                    local nm = (_ORN_RPT and _ORN_RPT.count) or #cfg.ornOn
+                    for mi = 1, nm do
+                        _setOrnToggle(mi, cfg.ornOn[mi] == true)
+                    end
+                end
             end)
         end)
 
@@ -21064,21 +20900,6 @@ do
             if _webhookModeSetIdx and cfg.webhookModeIdx then
                 _webhookModeSetIdx(cfg.webhookModeIdx)
             end
-        end)
-
-        -- ── WHATSAPP NOTIF ───────────────────────────────────────────────
-        pcall(function()
-            -- Nomor harus di-restore ke textbox dulu via _setWaNumberVis,
-            -- sama seperti pola _setWebhookUrlVis, agar input WindUI ikut update
-            if _setWaNumberVis then
-                _setWaNumberVis(cfg.waTargetNumber or "")
-            else
-                _waTargetNumber = (cfg.waTargetNumber or ""):match("^%s*(.-)%s*$") or ""
-            end
-
-            local wantWaEnabled = cfg.waEnabled == true
-            _waEnabled = wantWaEnabled
-            if _setWaToggle then _setWaToggle(wantWaEnabled) end
         end)
 
         -- ── THEME TAB ────────────────────────────────────────────────────
