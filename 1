@@ -5842,7 +5842,8 @@ do
             local f = workspace:FindFirstChild(folderName)
             if f then
                 for _, e in ipairs(f:GetChildren()) do
-                    if e:IsA("Model") and e:GetAttribute("EnemyGuid") == g then
+                    local eg = e:IsA("Model") and (e:GetAttribute("EnemyGuid") or e:GetAttribute("BossGuid") or e:GetAttribute("Guid") or e:GetAttribute("GUID"))
+                    if eg == g then
                         local hrp = e:FindFirstChild("HumanoidRootPart")
                         local hum = e:FindFirstChildOfClass("Humanoid")
                         if hrp and hum and hum.Health > 0 then return true end
@@ -5856,7 +5857,8 @@ do
             local cre  = mapF and mapF:FindFirstChild("CityRaidEnter")
             if cre then
                 for _, e in ipairs(cre:GetDescendants()) do
-                    if e:IsA("Model") and e:GetAttribute("EnemyGuid") == g then
+                    local eg = e:IsA("Model") and (e:GetAttribute("EnemyGuid") or e:GetAttribute("BossGuid") or e:GetAttribute("Guid") or e:GetAttribute("GUID"))
+                    if eg == g then
                         local hrp = e:FindFirstChild("HumanoidRootPart")
                         local hum = e:FindFirstChildOfClass("Humanoid")
                         if hrp and hum and hum.Health > 0 then return true end
@@ -5881,7 +5883,8 @@ do
             local f = workspace:FindFirstChild(folderName)
             if f then
                 for _, e in ipairs(f:GetChildren()) do
-                    if e:IsA("Model") and e:GetAttribute("EnemyGuid") == g then
+                    local eg = e:IsA("Model") and (e:GetAttribute("EnemyGuid") or e:GetAttribute("BossGuid") or e:GetAttribute("Guid") or e:GetAttribute("GUID"))
+                    if eg == g then
                         return e:FindFirstChild("HumanoidRootPart")
                     end
                 end
@@ -5896,7 +5899,7 @@ do
         _heroAtkThreads_MA[g] = handle
         task.spawn(function()
             local _lastFire = {}
-            while handle.running and ScreenGui and ScreenGui.Parent do
+            while handle.running and MA.running and LP and LP.Parent do
                 if #HERO_GUIDS > 0 and (tick()-handle.tick) >= 0.5 and IsEnemyGuidValid(g) then
                     handle.tick = tick()
                     -- Hitung targetPos REALTIME (posisi HRP musuh saat ini, sudah
@@ -5947,7 +5950,32 @@ do
     -- nama model/in-game name per-map aktif hasil static & runtime config dump.
     -- =========================================================================
 
+    local function _MA_IsInNewSingleTower()
+        local ok, isTower = pcall(function()
+            local RS = game:GetService("ReplicatedStorage")
+            local MM = require(RS.Scripts.Client.Manager.MapManager)
+            if MM and MM.currentMapData then
+                local slot = MM.currentMapData.mapSlotInfo
+                if slot and slot.ownerType == "NewSingleTower" then
+                    return true
+                end
+                local inst = MM.currentMapData.instance
+                if inst and inst.Name == "BossMap1" then
+                    return true
+                end
+            end
+            local mf = workspace:FindFirstChild("Maps")
+            if mf and mf:FindFirstChild("BossMap1") and not mf:FindFirstChild("BossMap1(Ascension)") then
+                return true
+            end
+            return false
+        end)
+        return ok and isTower == true
+    end
+
     local function _MA_GetCurrentMapNum()
+        if _MA_IsInNewSingleTower() then return nil end
+
         local ok1, mid1 = pcall(function()
             local RS = game:GetService("ReplicatedStorage")
             local MM = require(RS.Scripts.Client.Manager.MapManager)
@@ -5959,7 +5987,7 @@ do
                 end
                 local inst = MM.currentMapData.instance
                 if inst then
-                    local num = tonumber(inst.Name:match("%d+"))
+                    local num = tonumber(inst.Name:match("^Map(%d+)$"))
                     if num and num >= 1 and num <= 22 then return num end
                 end
             end
@@ -6055,7 +6083,7 @@ do
             local isAttr = e:GetAttribute("IsBoss") or e:GetAttribute("isBoss") or e:GetAttribute("IsEventBoss")
             if isAttr then return true end
 
-            local nm = e.Name
+            local nm = (e.Name or ""):match("^%s*(.-)%s*$") or e.Name
             local lower = nm:lower()
             if lower:find("[boss]", 1, true) or lower:find("[monarch]", 1, true) then
                 return true
@@ -6063,12 +6091,12 @@ do
 
             -- Cek whitelist boss per-map aktif
             if curMapNum and MA_MAP_BOSSES[curMapNum] then
-                if MA_MAP_BOSSES[curMapNum][nm] then return true end
+                if MA_MAP_BOSSES[curMapNum][nm] or MA_MAP_BOSSES[curMapNum][e.Name] then return true end
             end
 
             -- Global boss models lookup
             for mapIdx = 1, 22 do
-                if MA_MAP_BOSSES[mapIdx] and MA_MAP_BOSSES[mapIdx][nm] then
+                if MA_MAP_BOSSES[mapIdx] and (MA_MAP_BOSSES[mapIdx][nm] or MA_MAP_BOSSES[mapIdx][e.Name]) then
                     return true
                 end
             end
@@ -6079,13 +6107,13 @@ do
     -- Evaluasi apakah target e adalah Mobs biasa valid pada map aktif
     local function _IsMobEnemy(e, curMapNum)
         if not e then return false end
-        local nm = e.Name
+        local nm = (e.Name or ""):match("^%s*(.-)%s*$") or e.Name
         if curMapNum and MA_MAP_MOBS[curMapNum] then
-            return MA_MAP_MOBS[curMapNum][nm] == true
+            return (MA_MAP_MOBS[curMapNum][nm] == true) or (MA_MAP_MOBS[curMapNum][e.Name] == true)
         end
         -- Fallback: cek jika ada di tabel mobs map manapun
         for mapIdx = 1, 22 do
-            if MA_MAP_MOBS[mapIdx] and MA_MAP_MOBS[mapIdx][nm] then
+            if MA_MAP_MOBS[mapIdx] and (MA_MAP_MOBS[mapIdx][nm] or MA_MAP_MOBS[mapIdx][e.Name]) then
                 return true
             end
         end
@@ -6096,7 +6124,8 @@ do
     --  GetEnemies (identik 1.lua baris ~2119 + Target Selection Filter) 
     local function GetEnemies()
         local list = {}
-        do
+        local _inNewSingleTower = _MA_IsInNewSingleTower()
+        if not _inNewSingleTower then
             local ok, wm = pcall(function()
                 return workspace:GetAttribute("MapId") or workspace:GetAttribute("mapId") or workspace:GetAttribute("CurrentMapId")
             end)
@@ -6139,23 +6168,24 @@ do
                 local isBoss = _IsBossEnemy(e, g, enemyEntitys, _curMap)
                 local isMob  = _IsMobEnemy(e, _curMap)
 
+                local _trimmedName = (e.Name or ""):match("^%s*(.-)%s*$") or e.Name
                 -- Filter Target Selection (MOBS Only / BOSS only / ALL)
                 if _maTargetFilter == "BOSS only" then
                     -- Hanya izinkan Boss murni
                     if not isBoss then return end
                     -- Jika terdeteksi di daftar mobs biasa map aktif, jangan anggap sebagai Boss
-                    if _curMap and MA_MAP_MOBS[_curMap] and MA_MAP_MOBS[_curMap][e.Name] then return end
+                    if _curMap and MA_MAP_MOBS[_curMap] and (MA_MAP_MOBS[_curMap][_trimmedName] or MA_MAP_MOBS[_curMap][e.Name]) then return end
                 elseif _maTargetFilter == "MOBS Only" then
                     -- Jangan izinkan Boss
                     if isBoss then return end
-                    -- Validasi harus musuh/mobs biasa dari map aktif
-                    if _curMap and MA_MAP_MOBS[_curMap] and not MA_MAP_MOBS[_curMap][e.Name] then return end
+                    -- Validasi harus musuh/mobs biasa dari map aktif (di Tower, _curMap = nil sehingga semua mobs Tower lolos)
+                    if _curMap and MA_MAP_MOBS[_curMap] and not (MA_MAP_MOBS[_curMap][_trimmedName] or MA_MAP_MOBS[_curMap][e.Name]) then return end
                 else
-                    -- ALL: Isolasi map aktif agar musuh/boss map lain tidak terbawa
+                    -- ALL: Isolasi map aktif agar musuh/boss map lain tidak terbawa (di Tower, _curMap = nil sehingga semua musuh Tower lolos)
                     if _curMap then
                         local validInMap = false
-                        if MA_MAP_MOBS[_curMap] and MA_MAP_MOBS[_curMap][e.Name] then validInMap = true end
-                        if MA_MAP_BOSSES[_curMap] and MA_MAP_BOSSES[_curMap][e.Name] then validInMap = true end
+                        if MA_MAP_MOBS[_curMap] and (MA_MAP_MOBS[_curMap][_trimmedName] or MA_MAP_MOBS[_curMap][e.Name]) then validInMap = true end
+                        if MA_MAP_BOSSES[_curMap] and (MA_MAP_BOSSES[_curMap][_trimmedName] or MA_MAP_BOSSES[_curMap][e.Name]) then validInMap = true end
                         if isBoss then validInMap = true end
                         if not validInMap then return end
                     end
@@ -6627,8 +6657,8 @@ do
             end
             -- Guard interrupt flags lama (kompatibilitas)
             do local _ni=(MODE.current~="idle" and MODE.current~="ma") or _raidInterrupt or _siegeInterrupt or (ST2 and ST2.running) or (SIEGE and SIEGE.inMap); if _ni then _MA_StopAllSpam(); _StopEnemyPullWorker(); return "interrupted" end end
-            -- Guard: hanya serang di basemap 50001-50020
-            do
+            -- Guard: hanya serang di basemap 50001-50022 (kecuali mode noRotation / Tower Map 2)
+            if not noRotation and not _MA_IsInNewSingleTower() then
                 local ok, wm = pcall(function()
                     return workspace:GetAttribute("MapId") or workspace:GetAttribute("mapId") or workspace:GetAttribute("CurrentMapId")
                 end)
