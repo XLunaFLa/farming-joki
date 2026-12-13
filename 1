@@ -3438,6 +3438,268 @@ do
 
 end -- end do PANEL: MAIN (Auto Use Potion)
 
+-- ============================================================================
+-- PANEL: MAIN (lanjutan)
+-- AUTO BUY GOLD COIN SHOP (WORLD 1)
+-- Remote:
+--   GoldShopRequest   (RemoteFunction): InvokeServer({ action = "Get" })
+--   BuyGoldShopItem   (RemoteEvent)   : FireServer({ action="Buy", requestId, id, roundId, bought, price, amount })
+--   GoldShopPurchaseResult (RemoteEvent): OnClientEvent(res)
+-- Global expose: _autoGoldShopState, _setGoldShopToggle, _visGoldShop
+-- ============================================================================
+do
+    _autoGoldShopState  = false
+    _setGoldShopToggle  = nil
+    _visGoldShop        = nil
+
+    local _gsRunning        = false
+    local _gsThread         = nil
+    local _gsToggleElement  = nil
+    local _gsStatusPara     = nil
+    local _gsReqSeq         = 0
+    local _gsPendingReq     = nil
+    local _genv             = (getgenv and getgenv()) or _G
+
+    if _genv._FLa_GoldShopResConn then
+        pcall(function() _genv._FLa_GoldShopResConn:Disconnect() end)
+        _genv._FLa_GoldShopResConn = nil
+    end
+
+    local function SetGSStatus(msg)
+        if not _gsStatusPara then return end
+        pcall(function() _gsStatusPara:SetDesc(msg) end)
+    end
+
+    local function FormatMMSS(sec)
+        sec = math.max(0, math.floor(sec))
+        return string.format("%02d:%02d", math.floor(sec / 60), sec % 60)
+    end
+
+    local function StopGoldShopLoop()
+        _gsRunning         = false
+        _autoGoldShopState = false
+        _genv._FLa_GoldShopToken = nil
+        _gsPendingReq      = nil
+        if _genv._FLa_GoldShopResConn then
+            pcall(function() _genv._FLa_GoldShopResConn:Disconnect() end)
+            _genv._FLa_GoldShopResConn = nil
+        end
+        if _gsThread then
+            pcall(function() task.cancel(_gsThread) end)
+            _gsThread = nil
+        end
+        SetGSStatus("Idle")
+    end
+
+    local function StartGoldShopLoop()
+        StopGoldShopLoop()
+        _gsRunning         = true
+        _autoGoldShopState = true
+        local tok = {}
+        _genv._FLa_GoldShopToken = tok
+
+        -- Listener konfirmasi pembelian dari server
+        pcall(function()
+            local resRe = Remotes:FindFirstChild("GoldShopPurchaseResult")
+            if resRe then
+                _genv._FLa_GoldShopResConn = resRe.OnClientEvent:Connect(function(res)
+                    if type(res) ~= "table" or not _gsPendingReq then return end
+                    if res.requestId == _gsPendingReq.id then
+                        _gsPendingReq.res  = res
+                        _gsPendingReq.done = true
+                    end
+                end)
+            end
+        end)
+
+        _gsThread = task.spawn(function()
+            local reqRe = Remotes:FindFirstChild("GoldShopRequest") or Remotes:WaitForChild("GoldShopRequest", 10)
+            local buyRe = Remotes:FindFirstChild("BuyGoldShopItem") or Remotes:WaitForChild("BuyGoldShopItem", 10)
+            if not reqRe or not buyRe then
+                SetGSStatus("[!] Remote GoldShop tidak ditemukan")
+                _gsRunning         = false
+                _autoGoldShopState = false
+                if _gsToggleElement then pcall(function() _gsToggleElement:Set(false, false) end) end
+                return
+            end
+
+            local function fetchShop()
+                local ok, r = pcall(function() return reqRe:InvokeServer({ action = "Get" }) end)
+                if ok and type(r) == "table" and r.success and type(r.shop) == "table" then
+                    return r.shop
+                end
+                return nil
+            end
+
+            while _gsRunning and _genv._FLa_GoldShopToken == tok do
+                SetGSStatus("[~] Mengambil data Gold Shop...")
+                local shop = fetchShop()
+                if not (_gsRunning and _genv._FLa_GoldShopToken == tok) then break end
+
+                if not shop or type(shop.offers) ~= "table" then
+                    SetGSStatus("[!] Gagal load Gold Shop, coba lagi...")
+                    task.wait(5)
+                    continue
+                end
+
+                local roundId       = shop.roundId
+                local skippedOffers = {}
+                local boughtTotal   = 0
+
+                -- Beli semua offer yang masih ada stok & gold mencukupi pada round ini
+                while _gsRunning and _genv._FLa_GoldShopToken == tok do
+                    local targetOffer = nil
+                    local curGold     = tonumber(shop.gold) or 0
+                    for _, offer in ipairs(shop.offers) do
+                        local bought    = tonumber(offer.bought) or 0
+                        local maxNumber = tonumber(offer.maxNumber) or 1
+                        local price     = tonumber(offer.price) or math.huge
+                        if bought < maxNumber and price <= curGold and not skippedOffers[offer.id] then
+                            targetOffer = offer
+                            break
+                        end
+                    end
+
+                    if not targetOffer then break end
+
+                    if shop.endTime and workspace:GetServerTimeNow() >= shop.endTime then
+                        break
+                    end
+
+                    _gsReqSeq = _gsReqSeq + 1
+                    local reqId   = 900000 + _gsReqSeq
+                    local pending = { id = reqId, done = false, res = nil }
+                    _gsPendingReq = pending
+
+                    local itemName = tostring(targetOffer.name or targetOffer.id)
+                    local curBought = tonumber(targetOffer.bought) or 0
+                    local maxNum    = tonumber(targetOffer.maxNumber) or 1
+                    SetGSStatus(string.format("[B] Membeli %s x%s (%d/%d)...", itemName, tostring(targetOffer.amount or 1), curBought + 1, maxNum))
+
+                    local fireOk = pcall(function()
+                        buyRe:FireServer({
+                            action    = "Buy",
+                            requestId = reqId,
+                            id        = targetOffer.id,
+                            roundId   = shop.roundId,
+                            bought    = targetOffer.bought,
+                            price     = targetOffer.price,
+                            amount    = targetOffer.amount,
+                        })
+                    end)
+
+                    if not fireOk then
+                        _gsPendingReq = nil
+                        skippedOffers[targetOffer.id] = true
+                        task.wait(0.3)
+                        continue
+                    end
+
+                    local waited = 0
+                    while _gsRunning and _genv._FLa_GoldShopToken == tok and not pending.done and waited < 4 do
+                        task.wait(0.1)
+                        waited = waited + 0.1
+                    end
+                    _gsPendingReq = nil
+                    if not (_gsRunning and _genv._FLa_GoldShopToken == tok) then break end
+
+                    if pending.done and type(pending.res) == "table" then
+                        if type(pending.res.shop) == "table" then
+                            shop = pending.res.shop
+                        else
+                            local refreshed = fetchShop()
+                            if refreshed then shop = refreshed end
+                        end
+                        if pending.res.success then
+                            boughtTotal = boughtTotal + 1
+                        else
+                            skippedOffers[targetOffer.id] = true
+                        end
+                    else
+                        local refreshed = fetchShop()
+                        if refreshed then
+                            shop = refreshed
+                            local stillSame = false
+                            for _, o in ipairs(shop.offers or {}) do
+                                if o.id == targetOffer.id and (tonumber(o.bought) or 0) <= curBought then
+                                    stillSame = true
+                                    break
+                                end
+                            end
+                            if stillSame then skippedOffers[targetOffer.id] = true end
+                        else
+                            skippedOffers[targetOffer.id] = true
+                        end
+                    end
+
+                    task.wait(0.25)
+                end
+
+                if not (_gsRunning and _genv._FLa_GoldShopToken == tok) then break end
+
+                -- Hitung sisa item yang belum terbeli (biasanya karena gold tidak cukup)
+                local unboughtAffordableFail = 0
+                local curGold = tonumber(shop.gold) or 0
+                for _, offer in ipairs(shop.offers or {}) do
+                    if (tonumber(offer.bought) or 0) < (tonumber(offer.maxNumber) or 1) and (tonumber(offer.price) or math.huge) > curGold then
+                        unboughtAffordableFail = unboughtAffordableFail + 1
+                    end
+                end
+
+                local endTime = tonumber(shop.endTime) or (workspace:GetServerTimeNow() + 60)
+                if workspace:GetServerTimeNow() >= endTime then
+                    task.wait(2)
+                else
+                    while _gsRunning and _genv._FLa_GoldShopToken == tok do
+                        local rem = math.ceil(endTime - workspace:GetServerTimeNow())
+                        if rem <= 0 then break end
+                        if unboughtAffordableFail > 0 then
+                            SetGSStatus(string.format("[OK] Beli %d item (%d mahal/skip) | Reset %s", boughtTotal, unboughtAffordableFail, FormatMMSS(rem)))
+                        else
+                            SetGSStatus(string.format("[OK] Round #%s habis dibeli (%d item) | Reset %s", tostring(roundId or "?"), boughtTotal, FormatMMSS(rem)))
+                        end
+                        task.wait(1)
+                    end
+                    task.wait(1)
+                end
+            end
+
+            _gsThread = nil
+        end)
+    end
+
+    MainTab:Section({ Title = "Auto Buy Gold Coin Shop (World 1)", Icon = "shopping-bag" })
+
+    _gsStatusPara = MainTab:Paragraph({
+        Title = "Status",
+        Desc  = "Idle",
+    })
+
+    _gsToggleElement = MainTab:Toggle({
+        Flag     = "mainAutoGoldShop",
+        Title    = "AUTO BUY GOLD COIN SHOP W1",
+        Desc     = "ON = otomatis beli semua item Gold Coin Shop yang terjangkau (auto-repeat tiap reset)",
+        Value    = false,
+        Callback = function(on)
+            if on then
+                StartGoldShopLoop()
+            else
+                StopGoldShopLoop()
+            end
+        end,
+    })
+
+    _setGoldShopToggle = function(v)
+        local want = v == true
+        if want == _autoGoldShopState then return end
+        _autoGoldShopState = want
+        if _gsToggleElement then pcall(function() _gsToggleElement:Set(want) end) end
+    end
+    _visGoldShop = function(v)
+        if _gsToggleElement then pcall(function() _gsToggleElement:Set(v == true, false) end) end
+    end
+end -- end do PANEL: MAIN (Auto Buy Gold Coin Shop W1)
+
 
 -- ============================================================================
 -- PANEL: FARM
@@ -20294,6 +20556,7 @@ do
         cfg.gemMaxLevel       = _gemMaxLevelState or 1
         cfg.mergeGemCount     = _mgCountState or 1
         cfg.mergeGemOn        = _mergeGemRunningState or false
+        cfg.autoGoldShopOn    = _autoGoldShopState or false
 
         -- ── HIDE TAB ──────────────────────────────────────────────────────
         cfg.hideRerollChat    = _hideRerollChatState or false
@@ -20548,6 +20811,9 @@ do
             end
             if _setUseToggle then
                 _setUseToggle(cfg.useOn == true)
+            end
+            if _setGoldShopToggle then
+                _setGoldShopToggle(cfg.autoGoldShopOn == true)
             end
         end)
 
